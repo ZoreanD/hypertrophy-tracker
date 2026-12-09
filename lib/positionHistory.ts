@@ -15,6 +15,16 @@
 /** Slots within this distance count as "comparable" fatigue-wise. */
 export const POSITION_TOLERANCE = 1;
 
+/**
+ * Guardrails against stale positional matches. If a lifter routinely moves an
+ * exercise to a different slot, reaching back months (or past 4+ newer sessions)
+ * to grab an old weight from the original slot surfaces obsolete numbers instead
+ * of last week's actual load. Fall back to the most recent session (flagged
+ * `samePosition: false`) when the only positional match is stale.
+ */
+export const MAX_POSITION_MATCH_SKIPPED = 2;
+export const MAX_POSITION_MATCH_AGE_DAYS = 30;
+
 export type PositionedSession<S> = {
   /** Where the exercise ran in that session (0-based). */
   executionOrder: number;
@@ -52,7 +62,11 @@ export function findComparableSession<S>(
     isComparablePosition(s.executionOrder, currentOrder));
   if (matchIdx !== -1) {
     const match = sessionsNewestFirst[matchIdx];
-    return { session: match, samePosition: true, slotDelta: currentOrder - match.executionOrder, skippedNewerCount: matchIdx };
+    const newestDate = sessionsNewestFirst[0].date.getTime();
+    const ageDays = (newestDate - match.date.getTime()) / 86400000;
+    if (matchIdx <= MAX_POSITION_MATCH_SKIPPED && ageDays <= MAX_POSITION_MATCH_AGE_DAYS) {
+      return { session: match, samePosition: true, slotDelta: currentOrder - match.executionOrder, skippedNewerCount: matchIdx };
+    }
   }
 
   const fallback = sessionsNewestFirst[0];

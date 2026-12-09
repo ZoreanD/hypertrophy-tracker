@@ -37,7 +37,7 @@ const exercises = [
   {
     name: 'Barbell Back Squat',
     primaryMuscle: 'QUAD_VASTUS_LATERALIS',
-    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HAMSTRING_MEDIAL', 'LOWER_BACK'],
+    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HIP_ADDUCTOR', 'LOWER_BACK'],
     equipment: 'BARBELL',
     movementPattern: 'SQUAT',
   },
@@ -109,7 +109,7 @@ const exercises = [
   {
     name: 'Bulgarian Split Squat (Dumbbell)',
     primaryMuscle: 'QUAD_VASTUS_LATERALIS',
-    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HAMSTRING_MEDIAL'],
+    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HIP_ADDUCTOR'],
     equipment: 'DUMBBELL',
     movementPattern: 'LUNGE',
     isUnilateral: true,
@@ -118,7 +118,7 @@ const exercises = [
   {
     name: 'Bulgarian Split Squat (Barbell)',
     primaryMuscle: 'QUAD_VASTUS_LATERALIS',
-    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HAMSTRING_MEDIAL'],
+    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HIP_ADDUCTOR'],
     equipment: 'BARBELL',
     movementPattern: 'LUNGE',
     isUnilateral: true,
@@ -126,7 +126,7 @@ const exercises = [
   {
     name: 'Bulgarian Split Squat Machine',
     primaryMuscle: 'QUAD_VASTUS_LATERALIS',
-    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HAMSTRING_MEDIAL'],
+    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HIP_ADDUCTOR'],
     equipment: 'MACHINE_PLATE_LOADED',
     movementPattern: 'LUNGE',
     isUnilateral: true,
@@ -134,7 +134,7 @@ const exercises = [
   {
     name: 'Assisted Bulgarian Split Squat',
     primaryMuscle: 'QUAD_VASTUS_LATERALIS',
-    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HAMSTRING_MEDIAL'],
+    secondaryMuscles: ['QUAD_VASTUS_MEDIALIS', 'GLUTE_MAX', 'HIP_ADDUCTOR'],
     equipment: 'ASSISTED_BODYWEIGHT',
     movementPattern: 'LUNGE',
     isUnilateral: true,
@@ -206,7 +206,7 @@ const exercises = [
     name: 'Prone Leg Curl Machine',
     // Higher BF activation than RDL per Schoenfeld 2015
     primaryMuscle: 'HAMSTRING_BICEPS_FEMORIS',
-    secondaryMuscles: ['HAMSTRING_MEDIAL', 'GASTROCNEMIUS'],
+    secondaryMuscles: ['HAMSTRING_MEDIAL'],
     equipment: 'MACHINE_SELECTORIZED',
     movementPattern: 'ISOLATION',
   },
@@ -214,14 +214,14 @@ const exercises = [
     name: 'Seated Leg Curl Machine',
     // Best overall motor unit recruitment per Ebben 2006
     primaryMuscle: 'HAMSTRING_BICEPS_FEMORIS',
-    secondaryMuscles: ['HAMSTRING_MEDIAL', 'GASTROCNEMIUS'],
+    secondaryMuscles: ['HAMSTRING_MEDIAL'],
     equipment: 'MACHINE_SELECTORIZED',
     movementPattern: 'ISOLATION',
   },
   {
     name: 'Standing Single-Leg Curl Machine',
     primaryMuscle: 'HAMSTRING_BICEPS_FEMORIS',
-    secondaryMuscles: ['GLUTE_MAX'],
+    secondaryMuscles: ['HAMSTRING_MEDIAL'],
     equipment: 'MACHINE_SELECTORIZED',
     movementPattern: 'ISOLATION',
     isUnilateral: true,
@@ -876,6 +876,16 @@ const exercises = [
     secondaryMuscles: ['TERES_MAJOR', 'TRICEPS_LONG_HEAD'],
     equipment: 'CABLE',
     movementPattern: 'ISOLATION',
+  },
+  {
+    name: 'Back Extension (45 Degree)',
+    // Hip hinge on a 45° Roman chair: spinal erectors primary; glutes, hip
+    // extensors/adductors, and hamstrings all receive strong synergist stimulus.
+    primaryMuscle: 'LOWER_BACK',
+    secondaryMuscles: ['GLUTE_MAX', 'GLUTE_MED', 'HIP_ADDUCTOR', 'HAMSTRING_BICEPS_FEMORIS', 'HAMSTRING_MEDIAL'],
+    equipment: 'BODYWEIGHT',
+    movementPattern: 'HINGE',
+    isBodyweight: true,
   },
   {
     name: 'Deadlift',

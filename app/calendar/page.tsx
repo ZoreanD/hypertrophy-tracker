@@ -53,15 +53,45 @@ export default async function CalendarPage({
       durationMins: { gt: 0 },
       date: { gte: start, lte: end },
     },
-    select: { id: true, routineId: true, date: true },
+    select: { id: true, routineId: true, date: true, focus: true, durationMins: true },
+    orderBy: { date: 'asc' },
   });
 
   const completedMap = new Map(
-    completedWorkouts.map((w) => [
-      `${w.routineId}-${w.date.toISOString().split('T')[0]}`,
-      w.id,
-    ])
+    completedWorkouts
+      .filter((w) => w.routineId !== null)
+      .map((w) => [
+        `${w.routineId}-${w.date.toISOString().split('T')[0]}`,
+        w.id,
+      ])
   );
+
+  // Track which completed workout IDs are already represented by a ScheduledWorkout
+  // chip so we can surface any ad-hoc (routineId === null) or unscheduled completed
+  // workouts directly on the calendar too.
+  const matchedWorkoutIds = new Set<string>();
+  const scheduledItems = scheduled.map((s) => {
+    const completedWorkoutId = completedMap.get(`${s.routineId}-${s.date.toISOString().split('T')[0]}`) ?? null;
+    if (completedWorkoutId) matchedWorkoutIds.add(completedWorkoutId);
+    return {
+      id: s.id,
+      date: s.date.toISOString(),
+      routineId: s.routineId,
+      routineName: s.routine.name,
+      routineFocus: s.routine.focus ?? '',
+      completedWorkoutId,
+    };
+  });
+
+  const unscheduledCompleted = completedWorkouts
+    .filter((w) => !matchedWorkoutIds.has(w.id))
+    .map((w) => ({
+      id: w.id,
+      date: w.date.toISOString(),
+      focus: w.focus,
+      durationMins: w.durationMins,
+      isAdHoc: w.routineId === null,
+    }));
 
   const routines = await prisma.routine.findMany({
     where: { profileId: profile.id },
@@ -74,7 +104,7 @@ export default async function CalendarPage({
         <header className="flex items-center justify-between border-b border-zinc-800 pb-6">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-white">Training Calendar</h1>
-            <p className="mt-1 text-zinc-400">Tap a day to assign a routine.</p>
+            <p className="mt-1 text-zinc-400">Tap a day to assign a routine or review logged sessions.</p>
           </div>
           <Link
             href="/dashboard"
@@ -86,14 +116,8 @@ export default async function CalendarPage({
         <CalendarView
           year={year}
           month={month}
-          scheduled={scheduled.map((s) => ({
-            id: s.id,
-            date: s.date.toISOString(),
-            routineId: s.routineId,
-            routineName: s.routine.name,
-            routineFocus: s.routine.focus ?? '',
-            completedWorkoutId: completedMap.get(`${s.routineId}-${s.date.toISOString().split('T')[0]}`) ?? null,
-          }))}
+          scheduled={scheduledItems}
+          unscheduledCompleted={unscheduledCompleted}
           routines={routines.map((r) => ({
             id: r.id,
             name: r.name,

@@ -728,24 +728,75 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
 
   // ── Reorder ──────────────────────────────────────────────────────────────
 
+  // When an unstarted exercise is moved to a different slot, re-resolve its
+  // position-aware history for the new slot so the reference & prefilled weight
+  // reflect what the lifter actually did at that position (e.g. moving dips from
+  // slot 5 up to slot 2 pulls the fresh slot-2 weight instead of stale slot-5).
+  function refreshHistoryForSlot(exId: string, newSlot: number) {
+    if (loggedSets.some((s) => s.exerciseId === exId)) return;
+    const prevEx = activeExercises.find((e) => e.exerciseId === exId);
+    const oldLastWeight = prevEx?.history?.lastWeight != null ? String(prevEx.history.lastWeight) : '';
+    void (async () => {
+      const fetched = await getExerciseHistory(exId, profileId, newSlot);
+      if (!fetched) return;
+      const history = {
+        lastWeight: fetched.lastWeight,
+        lastReps: fetched.lastReps,
+        lastRir: fetched.lastRir,
+        lastDate: String(fetched.lastDate),
+        lastExecutionOrder: fetched.lastExecutionOrder,
+        prevWeight: fetched.prevWeight,
+        topLoad: fetched.topLoad,
+        prevTopLoad: fetched.prevTopLoad,
+        samePosition: fetched.samePosition,
+        slotDelta: fetched.slotDelta,
+        skippedNewerCount: fetched.skippedNewerCount,
+        allSets: fetched.allSets.map((s) => ({
+          weight: s.weight, reps: s.reps, rir: s.rir, durationSeconds: s.durationSeconds,
+        })),
+      };
+      setActiveExercises((prev) => prev.map((e) =>
+        e.exerciseId === exId ? { ...e, history } : e
+      ));
+      // Update pre-filled weight if the user hasn't manually typed a different value.
+      const newWeight = String(fetched.lastWeight);
+      if (newWeight !== oldLastWeight) {
+        setInputs((prev) => {
+          const cur = prev[exId];
+          if (cur && cur.weight !== '' && cur.weight !== oldLastWeight) return prev;
+          return {
+            ...prev,
+            [exId]: { ...(cur ?? { reps: '', rir: '', isWarmup: false }), weight: newWeight },
+          };
+        });
+      }
+    })();
+  }
+
   function moveUp(exId: string) {
+    let movedTo: number | null = null;
     setExerciseOrder((prev) => {
       const i = prev.indexOf(exId);
       if (i <= 0) return prev;
       const next = [...prev];
       [next[i - 1], next[i]] = [next[i], next[i - 1]];
+      movedTo = i - 1;
       return next;
     });
+    if (movedTo !== null) refreshHistoryForSlot(exId, movedTo);
   }
 
   function moveDown(exId: string) {
+    let movedTo: number | null = null;
     setExerciseOrder((prev) => {
       const i = prev.indexOf(exId);
       if (i >= prev.length - 1) return prev;
       const next = [...prev];
       [next[i], next[i + 1]] = [next[i + 1], next[i]];
+      movedTo = i + 1;
       return next;
     });
+    if (movedTo !== null) refreshHistoryForSlot(exId, movedTo);
   }
 
   // ── Drag-to-reorder (pointer-based; works on touch + mouse) ────────────────
@@ -828,6 +879,7 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
       const next = ids.filter((x) => x !== id);
       next.splice(target, 0, id);
       setExerciseOrder(next);
+      refreshHistoryForSlot(id, target);
     }
     draggingRef.current = null;
     draggedElRef.current = null;
@@ -1457,7 +1509,10 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
     }
 
     if (hitTopOfRange && rirWasGood) {
-      return { type: 'increase' as const, text: `Hit ${ex.history.lastReps} reps @ ${ex.history.lastWeight}lbs — ready to add weight.` };
+      return {
+        type: 'increase' as const,
+        text: `Hit ${ex.history.lastReps} reps @ ${ex.history.lastWeight}lbs — ${ex.isAssisted ? 'ready to reduce assistance.' : 'ready to add weight.'}`,
+      };
     }
     return { type: 'maintain' as const, text: ref };
   }

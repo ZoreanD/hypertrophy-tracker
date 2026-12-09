@@ -14,6 +14,14 @@ type ScheduledItem = {
   completedWorkoutId?: string | null;
 };
 
+type CompletedWorkoutItem = {
+  id: string;
+  date: string;
+  focus: string;
+  durationMins: number;
+  isAdHoc: boolean;
+};
+
 type Routine = {
   id: string;
   name: string;
@@ -52,11 +60,13 @@ export default function CalendarView({
   year,
   month,
   scheduled = [],
+  unscheduledCompleted = [],
   routines = [],
 }: {
   year: number;
   month: number;
   scheduled: ScheduledItem[];
+  unscheduledCompleted?: CompletedWorkoutItem[];
   routines: Routine[];
 }) {
   const router = useRouter();
@@ -81,6 +91,13 @@ export default function CalendarView({
     const dateKey = s.date.split('T')[0];
     if (!scheduledByDate[dateKey]) scheduledByDate[dateKey] = [];
     scheduledByDate[dateKey].push(s);
+  });
+
+  const unscheduledByDate: Record<string, CompletedWorkoutItem[]> = {};
+  unscheduledCompleted.forEach((w) => {
+    const dateKey = w.date.split('T')[0];
+    if (!unscheduledByDate[dateKey]) unscheduledByDate[dateKey] = [];
+    unscheduledByDate[dateKey].push(w);
   });
 
   function getDateString(day: number) {
@@ -144,6 +161,7 @@ export default function CalendarView({
   }
 
   const selectedItems = selectedDate ? (scheduledByDate[selectedDate] ?? []) : [];
+  const selectedUnscheduled = selectedDate ? (unscheduledByDate[selectedDate] ?? []) : [];
 
   return (
     <div className="space-y-6">
@@ -199,11 +217,24 @@ export default function CalendarView({
           const day = i + 1;
           const dateStr = getDateString(day);
           const items = scheduledByDate[dateStr] ?? [];
+          const adHocItems = unscheduledByDate[dateStr] ?? [];
           const isToday = dateStr === today;
           const isSelected = dateStr === selectedDate;
           // `green` is intentionally un-themed, so completed days read green in
           // every theme (the accent emerald turns gold in the ffxiv themes).
-          const hasCompleted = items.some((it) => it.completedWorkoutId);
+          const hasCompleted = items.some((it) => it.completedWorkoutId) || adHocItems.length > 0;
+          const allChips = [
+            ...items.map((item) => ({
+              key: item.id,
+              label: item.routineFocus || item.routineName,
+              focus: item.routineFocus,
+            })),
+            ...adHocItems.map((w) => ({
+              key: w.id,
+              label: w.focus || (w.isAdHoc ? 'Ad-hoc' : 'Workout'),
+              focus: w.focus,
+            })),
+          ];
 
           return (
             <button
@@ -225,19 +256,19 @@ export default function CalendarView({
                 {day}
               </span>
               <div className="mt-1 space-y-0.5">
-                {items.slice(0, 2).map((item) => (
+                {allChips.slice(0, 2).map((chip) => (
                   <div
-                    key={item.id}
-                    style={{ '--chip': FOCUS_HUE[item.routineFocus] ?? '#71717a' } as React.CSSProperties}
+                    key={chip.key}
+                    style={{ '--chip': FOCUS_HUE[chip.focus] ?? '#71717a' } as React.CSSProperties}
                     className={`cal-chip truncate rounded border px-1 py-0.5 text-xs ${
-                      FOCUS_COLORS[item.routineFocus] ?? 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                      FOCUS_COLORS[chip.focus] ?? 'bg-zinc-800 text-zinc-300 border-zinc-700'
                     }`}
                   >
-                    {item.routineFocus || item.routineName}
+                    {chip.label}
                   </div>
                 ))}
-                {items.length > 2 && (
-                  <div className="text-xs text-zinc-600">+{items.length - 2} more</div>
+                {allChips.length > 2 && (
+                  <div className="text-xs text-zinc-600">+{allChips.length - 2} more</div>
                 )}
               </div>
             </button>
@@ -331,6 +362,32 @@ export default function CalendarView({
                       />
                     </div>
                   )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Completed ad-hoc / unscheduled workouts */}
+          {selectedUnscheduled.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-500">Logged</p>
+              {selectedUnscheduled.map((w) => (
+                <div
+                  key={w.id}
+                  className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-800/50 p-3"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-white">{w.focus || 'Ad-hoc Workout'}</p>
+                    <p className="text-xs text-zinc-500">
+                      {w.isAdHoc ? 'Ad-hoc' : 'Unscheduled'} · {w.durationMins} min
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => router.push(`/workout/${w.id}`)}
+                    className="rounded-md border border-emerald-700 px-3 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-950/40"
+                  >
+                    View
+                  </button>
                 </div>
               ))}
             </div>

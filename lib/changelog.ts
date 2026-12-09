@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.11.14';
+export const CHANGELOG_VERSION = '2026.12.09';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,24 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-09',
+    title: 'Ad-hoc workouts on the Training Calendar',
+    body: 'Completed ad-hoc and unscheduled workouts now appear directly on your calendar (highlighted green with a chip) and can be opened from the day panel — and they are included in your Year in Review (Wrapped).',
+    tag: 'new',
+  },
+  {
+    date: '2026-12-09',
+    title: 'Smarter weight prefill when reordering exercises',
+    body: 'Position-aware history no longer reaches back months to grab stale weights when you routinely reorder an exercise, and dragging/moving an unstarted exercise now refreshes its reference weight for the new slot. Assisted exercises also say "ready to reduce assistance" when you hit the top of your rep range.',
+    tag: 'fix',
+  },
+  {
+    date: '2026-12-09',
+    title: 'Refined exercise muscle mappings',
+    body: 'Updated 45° Back Extension to credit hamstrings, glutes, and hip extensors alongside lower back, and cleaned up secondary muscle mappings on leg curls and squats/split squats.',
+    tag: 'improved',
+  },
   {
     date: '2026-11-14',
     title: 'Dual Pulley Lat Pulldown variations',
