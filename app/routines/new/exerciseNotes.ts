@@ -86,6 +86,16 @@ export const EXERCISE_SCIENCE_NOTES: Record<string, string> = {
     'Single-arm plate-loaded row. Independent arms eliminate dominant-side compensation — ideal for correcting L/R strength asymmetry. Same mid-trap/rhomboid primary emphasis as bilateral variation.',
   'Pull-Up':
     'Higher lat activation than pulldowns per multiple EMG studies. Bodyweight makes progressive overload harder — use weight belt.',
+  'Pull-Up (Wide Grip)':
+    'Wide pronated grip puts the biceps at a mechanical disadvantage, shifting more demand to lats, teres major, and upper back — expect lower rep/e1RM numbers than neutral grip.',
+  'Pull-Up (Neutral Grip)':
+    'Palms-facing neutral grip puts the brachialis and biceps in an optimal line of pull for shoulder-friendly strength, often yielding noticeably higher reps/e1RM than wide pronated.',
+  'Assisted Pull-Up Machine':
+    'Effective load is tracked as bodyweight minus assistance. Counterweight friction and strict vertical stability can make machine numbers differ from free pull-ups — track progression on the same grip.',
+  'Assisted Pull-Up Machine (Wide Grip)':
+    'Wide pronated grip reduces elbow-flexor leverage while platform stability removes hip/leg drive, so assisted e1RM often reads lower than free neutral-grip pull-ups.',
+  'Assisted Pull-Up Machine (Neutral Grip)':
+    'Strongest mechanical leverage across lats, brachialis, and biceps with shoulder-friendly external rotation. Track progression relative to this same grip and machine.',
 
   // ── Biceps ───────────────────────────────────────────────────────────────
   'Incline Dumbbell Curl':

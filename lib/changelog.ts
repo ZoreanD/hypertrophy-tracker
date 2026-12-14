@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.09';
+export const CHANGELOG_VERSION = '2026.12.14';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-14',
+    title: 'Pull-up & assisted pull-up grip variations',
+    body: 'Added Wide Grip, Neutral Grip, and Close Grip variations for both bodyweight and assisted pull-ups (plus Assisted Chin-Up Machine) with tailored secondary muscle mappings, and fixed assisted/bodyweight load metadata when logging supersets, drop sets, or myo-reps.',
+    tag: 'new',
+  },
   {
     date: '2026-12-09',
     title: 'Ad-hoc workouts on the Training Calendar',

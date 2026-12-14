@@ -181,14 +181,12 @@ export default function LiveWorkout({
 }) {
   const router = useRouter();
   const startTime = useRef(workout.startedAt ? new Date(workout.startedAt).getTime() : Date.now());
-  const [sessionElapsed, setSessionElapsed] = useState<number>(() =>
-    Math.max(0, Math.floor((Date.now() - startTime.current) / 1000))
-  );
+  const [sessionElapsed, setSessionElapsed] = useState<number>(0);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setSessionElapsed(Math.max(0, Math.floor((Date.now() - startTime.current) / 1000)));
-    }, 1000);
+    const update = () => setSessionElapsed(Math.max(0, Math.floor((Date.now() - startTime.current) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -920,6 +918,14 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
     if (now - (lastLoggedAt.current[debounceKey] ?? 0) < 300) return false;
     lastLoggedAt.current[debounceKey] = now;
 
+    const targetEx = exMap[params.exerciseId] ?? Object.values(supersetPartners).find((p) => p?.id === params.exerciseId);
+    const resolvedAssist = params.assistanceWeightLbs !== undefined
+      ? params.assistanceWeightLbs
+      : (targetEx?.isAssisted ? params.weight : null);
+    const resolvedBw = params.bodyweightLbs !== undefined
+      ? params.bodyweightLbs
+      : ((targetEx?.isAssisted || targetEx?.isBodyweight) ? currentBodyweight : null);
+
     // Catch out-of-range values before the optimistic insert, so a typo never
     // flashes into the list and then vanishes. The server re-checks regardless.
     const invalid = validateSet({
@@ -927,8 +933,8 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
       reps: params.reps,
       rir: params.rir,
       durationSeconds: params.durationSeconds ?? null,
-      assistanceWeightLbs: params.assistanceWeightLbs ?? null,
-      bodyweightLbs: params.bodyweightLbs ?? null,
+      assistanceWeightLbs: resolvedAssist,
+      bodyweightLbs: resolvedBw,
     });
     if (invalid) { alert(invalid); return false; }
 
@@ -976,8 +982,8 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
           targetRepMax: ex?.targetRepMax,
           shape,
           bodyweightLbs: currentBodyweight,
-          firstAssistanceWeightLbs: params.assistanceWeightLbs,
-          currentAssistanceWeightLbs: params.assistanceWeightLbs,
+          firstAssistanceWeightLbs: ex?.isAssisted ? first.weightLbs : null,
+          currentAssistanceWeightLbs: resolvedAssist,
         });
         if (verdict.steep) showRestToast(verdict.message);
       }
@@ -1000,8 +1006,8 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
       setType: params.setType,
       setGroupId: params.setGroupId,
       side: params.side ?? null,
-      assistanceWeightLbs: params.assistanceWeightLbs ?? null,
-      bodyweightLbs: params.bodyweightLbs ?? null,
+      assistanceWeightLbs: resolvedAssist,
+      bodyweightLbs: resolvedBw,
       durationSeconds: params.durationSeconds ?? null,
     }).then((result) => {
       pendingLogs.current -= 1;
@@ -2459,6 +2465,9 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
                             <span className="ml-1 text-xs font-normal text-zinc-500">({currentBodyweight} bw − {parseFloat(input.weight)} assist)</span>
                           </p>
                         )}
+                        <p className="mt-1 text-[11px] text-zinc-500">
+                          Machine leverage &amp; grip width can make assisted e1RM differ from free bodyweight reps — track progression on the same machine &amp; grip.
+                        </p>
                       </div>
                     )}
                     {ex.isTimeBased ? (
