@@ -45,30 +45,67 @@ export function returnExtraRir(gapDays: number): number {
   return gapDays <= 10 ? 1 : 2;
 }
 
-/** Load multiplier for a deliberate deload session. */
-export const DELOAD_LOAD_FACTOR = 0.55;
-export const DELOAD_EXTRA_RIR = 2;
+/**
+ * Evidence-based deload multipliers:
+ *  - Bell et al. (2022–2023) International Delphi consensus on deloading:
+ *    cut volume ~30–50%, drop effort sharply (3–5+ RIR), keep load moderate-to-high
+ *    on compounds rather than slashing it in half, and do not add reps.
+ *  - Coleman, Schoenfeld et al. (2024, PeerJ 12:e16777): complete week-long
+ *    cessation preserves hypertrophy but hurts strength; active deloads preserve
+ *    mechanical tension and neural output.
+ *  - Pritchard et al. (2015): volume reduction (30–50%) with ~85–90% load and
+ *    3–5 RIR dissipates fatigue while maintaining strength.
+ */
+export const DELOAD_LOAD_FACTOR = 0.85;
+export const DELOAD_REP_FACTOR = 0.8;
+export const DELOAD_SET_FACTOR = 0.5;
+export const DELOAD_EXTRA_RIR = 3;
+export const DELOAD_RIR_RANGE = '4–5';
 
 /** Whole days between two instants. */
 export function daysBetween(earlier: Date, later: Date): number {
   return Math.floor((later.getTime() - earlier.getTime()) / 86400000);
 }
 
+export type LoadAdvice = {
+  weight: number;
+  reps: number | null;
+  sets: number | null;
+  extraRir: number;
+  rirRange: string | null;
+  reason: string;
+};
+
 /**
- * Suggested load for an exercise given the session's state. Returns null when
- * nothing should change (normal training), so callers can leave the existing
- * progression logic untouched.
+ * Suggested load (and reps/sets/RIR for deloads) for an exercise given the
+ * session's state. Returns null when nothing should change (normal training),
+ * so callers can leave the existing progression logic untouched.
  */
 export function suggestedLoad(
   state: TrainingState,
   lastWeight: number,
   gapDays: number | null,
-): { weight: number; extraRir: number; reason: string } | null {
+  opts?: { lastReps?: number | null; targetSets?: number | null },
+): LoadAdvice | null {
   if (state === 'DELOAD') {
+    let reps: number | null = null;
+    if (opts?.lastReps != null && opts.lastReps > 0) {
+      const scaled = Math.round(opts.lastReps * DELOAD_REP_FACTOR);
+      reps = opts.lastReps >= 5
+        ? Math.max(4, Math.min(opts.lastReps - 1, scaled))
+        : Math.max(2, opts.lastReps - 1);
+    }
+    const sets = opts?.targetSets != null && opts.targetSets > 0
+      ? Math.max(1, Math.ceil(opts.targetSets * DELOAD_SET_FACTOR))
+      : null;
+
     return {
       weight: roundToNearest(lastWeight * DELOAD_LOAD_FACTOR, 2.5),
+      reps,
+      sets,
       extraRir: DELOAD_EXTRA_RIR,
-      reason: 'Deload — around half your usual load, well short of failure.',
+      rirRange: DELOAD_RIR_RANGE,
+      reason: 'Deload — ~85% load, ~50% sets, well short of failure to clear fatigue while retaining strength.',
     };
   }
   if (state === 'RETURNING' && gapDays != null) {
@@ -76,7 +113,10 @@ export function suggestedLoad(
     if (factor >= 1) return null;
     return {
       weight: roundToNearest(lastWeight * factor, 2.5),
+      reps: null,
+      sets: null,
       extraRir: returnExtraRir(gapDays),
+      rirRange: null,
       reason: `${gapDays} days off — start around ${Math.round(factor * 100)}% and rebuild.`,
     };
   }

@@ -12,7 +12,7 @@ import { assessRestDropoff, expectedRetention, STEEP_MARGIN, EFFECTIVE_REP_FLOOR
 import { countsForRepRange } from '../../../lib/setQuality';
 import { setTrainingState } from '../../actions/training-state';
 import {
-  TrainingState, suggestedLoad, stateLabel, returnLoadFactor, returnExtraRir,
+  TrainingState, suggestedLoad, stateLabel, returnLoadFactor, returnExtraRir, roundToNearest,
 } from '../../../lib/trainingState';
 
 // Compact labeled −/+ stepper used in the add-exercise config panel.
@@ -255,10 +255,22 @@ export default function LiveWorkout({
     void setTrainingState(workout.id, next, next === 'RETURNING' ? gapDays : null);
   }
 
-  // Load/RIR guidance for this session, if the state calls for it.
-  function stateAdvice(lastWeight: number | null | undefined) {
-    if (lastWeight == null) return null;
-    return suggestedLoad(trainingState, lastWeight, gapDays);
+  // Load/rep/set/RIR guidance for this session, if the state calls for it.
+  // Converts through effective load so assisted/bodyweight lifts scale in the
+  // right direction (deload = MORE assistance, not less).
+  function stateAdvice(ex: PlannedExercise) {
+    if (!ex.history || ex.history.lastWeight == null || ex.isTimeBased) return null;
+    const effectiveLoad = effectiveOf(ex, ex.history.lastWeight);
+    const advice = suggestedLoad(trainingState, effectiveLoad, gapDays, {
+      lastReps: ex.history.lastReps,
+      targetSets: ex.targetSets,
+    });
+    if (!advice) return null;
+    if (ex.isAssisted && currentBodyweight == null) {
+      return { ...advice, selectWeight: null as number | null };
+    }
+    const selectWeight = roundToNearest(selectForEffective(ex, advice.weight), 2.5);
+    return { ...advice, selectWeight };
   }
   const exMap = Object.fromEntries(activeExercises.map((e) => [e.exerciseId, e]));
 
@@ -2122,11 +2134,29 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
                 {/* Deload / return guidance overrides the normal progression
                     hint: on these sessions "add weight" is the wrong advice. */}
                 {(() => {
-                  const advice = stateAdvice(ex.history?.lastWeight);
+                  const advice = stateAdvice(ex);
                   if (!advice) return null;
+                  const loadText = advice.selectWeight == null
+                    ? (trainingState === 'DELOAD' ? 'Keep load light' : 'Start light')
+                    : ex.isBodyweight
+                    ? (advice.selectWeight === 0 ? 'Try bodyweight' : `Try +${advice.selectWeight} lbs`)
+                    : ex.isAssisted
+                    ? `Try ${advice.selectWeight} lbs assist`
+                    : `Try ${advice.selectWeight} lbs`;
+                  if (trainingState === 'DELOAD') {
+                    return (
+                      <div className="rounded-lg bg-yellow-900/30 p-3 text-xs text-yellow-300">
+                        <span className="font-semibold">Deload: {loadText}</span>
+                        {advice.reps != null && ` × ${advice.reps} reps`}
+                        {` · ${advice.rirRange ?? `${ex.targetRir + advice.extraRir}`} RIR`}
+                        {advice.sets != null && ` · ${advice.sets} ${advice.sets === 1 ? 'set' : 'sets'}`}
+                        <span className="mt-1 block text-zinc-400">{advice.reason}</span>
+                      </div>
+                    );
+                  }
                   return (
-                    <div className={`rounded-lg p-3 text-xs ${trainingState === 'DELOAD' ? 'bg-yellow-900/30 text-yellow-300' : 'bg-blue-900/30 text-blue-300'}`}>
-                      <span className="font-semibold">Try {advice.weight} lbs</span>
+                    <div className="rounded-lg bg-blue-900/30 p-3 text-xs text-blue-300">
+                      <span className="font-semibold">{loadText}</span>
                       {' '}· leave {ex.targetRir + advice.extraRir} RIR
                       <span className="mt-1 block text-zinc-400">{advice.reason}</span>
                     </div>

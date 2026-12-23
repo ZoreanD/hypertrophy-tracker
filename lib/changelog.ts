@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.14';
+export const CHANGELOG_VERSION = '2026.12.22';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-22',
+    title: 'Evidence-based deload prescriptions (weight, reps, RIR & sets)',
+    body: "Marking a workout as a Deload now suggests ~85% of your effective working load, ~80% of your last session's reps, 4–5 RIR, and ~50% of your working sets (with proper effective-load conversion for assisted and bodyweight lifts) so you clear fatigue without losing strength.",
+    tag: 'improved',
+  },
   {
     date: '2026-12-14',
     title: 'Pull-up & assisted pull-up grip variations',
