@@ -13,6 +13,7 @@ import { countsForRepRange } from '../../../lib/setQuality';
 import { setTrainingState } from '../../actions/training-state';
 import {
   TrainingState, suggestedLoad, stateLabel, returnLoadFactor, returnExtraRir, roundToNearest,
+  postDeloadAdvice, PostDeloadPhase,
 } from '../../../lib/trainingState';
 
 // Compact labeled −/+ stepper used in the add-exercise config panel.
@@ -168,6 +169,7 @@ export default function LiveWorkout({
   isAdHoc,
   trainingState: initialTrainingState,
   suggestedReturn,
+  postDeload = null,
 }: {
   workout: { id: string; focus: string; date: string; routineId?: string | null; startedAt?: string };
   plannedExercises: PlannedExercise[];
@@ -178,6 +180,7 @@ export default function LiveWorkout({
   isAdHoc: boolean;
   trainingState: TrainingState;
   suggestedReturn: { gapDays: number; sessionIndex: number } | null;
+  postDeload?: { phase: PostDeloadPhase; daysSinceDeload: number } | null;
 }) {
   const router = useRouter();
   const startTime = useRef(workout.startedAt ? new Date(workout.startedAt).getTime() : Date.now());
@@ -270,6 +273,22 @@ export default function LiveWorkout({
       return { ...advice, selectWeight: null as number | null };
     }
     const selectWeight = roundToNearest(selectForEffective(ex, advice.weight), 2.5);
+    return { ...advice, selectWeight };
+  }
+
+  function getPostDeloadGuidance(ex: PlannedExercise) {
+    if (trainingState !== 'NORMAL' || !postDeload) return null;
+    if (!ex.history || ex.history.lastWeight == null || ex.isTimeBased) return null;
+    const effectiveLoad = effectiveOf(ex, ex.history.lastWeight);
+    const advice = postDeloadAdvice(postDeload.phase, effectiveLoad, {
+      lastReps: ex.history.lastReps,
+      targetRepMin: ex.targetRepMin,
+      targetRepMax: ex.targetRepMax,
+    });
+    if (ex.isAssisted && currentBodyweight == null) {
+      return { ...advice, selectWeight: null as number | null };
+    }
+    const selectWeight = roundToNearest(selectForEffective(ex, advice.effectiveWeight), 2.5);
     return { ...advice, selectWeight };
   }
   const exMap = Object.fromEntries(activeExercises.map((e) => [e.exerciseId, e]));
@@ -969,7 +988,7 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
     // Between-sets rest check, before the rest timer restarts the clock.
     // Only for straight-style working sets: drop sets and myo-reps are SUPPOSED
     // to be short-rested with collapsing reps, so nudging there is nonsense.
-    if (!params.isWarmup && countsForRepRange(params.setType) && params.setType !== 'SUPERSET_B') {
+    if (trainingState === 'NORMAL' && !params.isWarmup && countsForRepRange(params.setType) && params.setType !== 'SUPERSET_B') {
       const priorStraight = loggedSets.filter(
         (st) => st.exerciseId === params.exerciseId && !st.isWarmup && countsForRepRange(st.setType),
       );
@@ -1834,6 +1853,15 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
             {trainingState === 'RETURNING' && gapDays != null && ` · ${gapDays}d off`}
           </span>
         )}
+        {trainingState === 'NORMAL' && postDeload && (
+          <span className={`rounded-full border px-3 py-1 text-xs font-bold ${
+            postDeload.phase === 1
+              ? 'border-cyan-600 bg-cyan-900/40 text-cyan-300'
+              : 'border-emerald-600 bg-emerald-900/40 text-emerald-300'
+          }`}>
+            {postDeload.phase === 1 ? 'Post-Deload · Week 1 (CNS Intro)' : 'Post-Deload · Week 2 (PR Window)'}
+          </span>
+        )}
         <button
           onClick={() => applyTrainingState(trainingState === 'DELOAD' ? 'NORMAL' : 'DELOAD')}
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${
@@ -2078,6 +2106,7 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
                     fresh: if that one lands under the range the load is above
                     the range; if it lands in range, later drop-off is expected. */}
                 {(() => {
+                  if (trainingState !== 'NORMAL') return null;
                   const straight = setsForExercise
                     .filter((st) => st.setType === 'STRAIGHT' && !st.isWarmup);
                   if (straight.length === 0 || ex.isTimeBased) return null;
@@ -2163,12 +2192,42 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
                   );
                 })()}
 
-                {/* Progression hint */}
-                {hint && trainingState === 'NORMAL' && (
-                  <div className={`rounded-lg p-3 text-xs ${hint.type === 'increase' ? 'bg-emerald-900/30 text-emerald-400' : hint.type === 'context' ? 'bg-yellow-900/30 text-yellow-400' : 'bg-zinc-800/50 text-zinc-400'}`}>
-                    {hint.text}
-                  </div>
-                )}
+                {/* Post-deload ramp guidance (Week 1 CNS intro / Week 2 PR window) */}
+                {(() => {
+                  const pd = getPostDeloadGuidance(ex);
+                  if (pd) {
+                    const pdLoadText = pd.selectWeight == null
+                      ? 'Keep load moderate'
+                      : ex.isBodyweight
+                      ? (pd.selectWeight === 0 ? 'Bodyweight' : `+${pd.selectWeight} lbs`)
+                      : ex.isAssisted
+                      ? `${pd.selectWeight} lbs assist`
+                      : `${pd.selectWeight} lbs`;
+                    return (
+                      <div className={`rounded-lg p-3 text-xs ${
+                        pd.phase === 1
+                          ? 'bg-cyan-900/30 text-cyan-300'
+                          : 'bg-emerald-900/30 text-emerald-300'
+                      }`}>
+                        <span className="font-semibold">
+                          {pd.headline}: Try {pdLoadText}
+                        </span>
+                        {pd.targetRepsLabel && ` × ${pd.targetRepsLabel}`}
+                        {` · ${pd.rirRange} RIR`}
+                        {pd.isLoadPR && ' · PR attempt'}
+                        <span className="mt-1 block text-zinc-400">{pd.reason}</span>
+                      </div>
+                    );
+                  }
+                  if (hint && trainingState === 'NORMAL') {
+                    return (
+                      <div className={`rounded-lg p-3 text-xs ${hint.type === 'increase' ? 'bg-emerald-900/30 text-emerald-400' : hint.type === 'context' ? 'bg-yellow-900/30 text-yellow-400' : 'bg-zinc-800/50 text-zinc-400'}`}>
+                        {hint.text}
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
 
                 {/* Science note */}
                 {EXERCISE_SCIENCE_NOTES[ex.exerciseName] && (

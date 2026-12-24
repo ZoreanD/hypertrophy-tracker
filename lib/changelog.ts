@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.22';
+export const CHANGELOG_VERSION = '2026.12.23';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,18 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-23',
+    title: 'Quiet deload sessions & clean post-deload history',
+    body: 'Deload sessions no longer trigger rep-range warnings, floor alerts, rest-dropoff toasts, or short-rest summary notes — and deload weights are excluded from history comparisons so next week always references your real working numbers.',
+    tag: 'fix',
+  },
+  {
+    date: '2026-12-23',
+    title: 'Post-deload Week 1 (CNS Intro) & Week 2 (PR Window)',
+    body: 'After a completed deload, Week 1 eases back into ~95% of your pre-deload load at 2–3 RIR to re-groove CNS coordination, followed by a Week 2 PR window suggesting a working-set load or rep PR when readiness peaks.',
+    tag: 'new',
+  },
   {
     date: '2026-12-22',
     title: 'Evidence-based deload prescriptions (weight, reps, RIR & sets)',

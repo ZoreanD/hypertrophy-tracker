@@ -6,7 +6,7 @@ import LiveWorkout from './LiveWorkout';
 import CompletedWorkout from './CompletedWorkout';
 import { getCurrentBodyweight } from '../../actions/workout-session';
 import { todayInZone, resolveTimeZone } from '../../../lib/timezone';
-import { returnContext } from '../../../lib/trainingGap';
+import { returnContext, postDeloadContext } from '../../../lib/trainingGap';
 import { bestSetBy1RM, topEffectiveLoad } from '../../../lib/effectiveLoad';
 import { findComparableSession, PositionedSession } from '../../../lib/positionHistory';
 import { RETURNING_GAP_DAYS, RETURNING_SESSIONS, TrainingState } from '../../../lib/trainingState';
@@ -120,7 +120,7 @@ export default async function LiveWorkoutPage({
     const lastSets = await prisma.set.findMany({
       where: {
         exerciseId: re.exerciseId,
-        workout: { profileId: profile.id },
+        workout: { profileId: profile.id, trainingState: { not: 'DELOAD' } },
         isWarmup: false,
         NOT: { workoutId: workout.id },
       },
@@ -212,6 +212,7 @@ export default async function LiveWorkoutPage({
   const ret = await returnContext(
     profile.id, workout.id, workout.date, RETURNING_GAP_DAYS, RETURNING_SESSIONS,
   );
+  const postDeload = await postDeloadContext(profile.id, workout.id, workout.date);
 
 return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -263,6 +264,7 @@ return (
         isAdHoc={!workout.routineId}
         trainingState={(workout.trainingState ?? 'NORMAL') as TrainingState}
         suggestedReturn={ret}
+        postDeload={postDeload}
       />
     </main>
   );

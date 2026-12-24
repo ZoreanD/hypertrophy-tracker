@@ -137,3 +137,79 @@ export function stateLabel(state: TrainingState): string {
     : state === 'RETURNING' ? 'Returning'
     : 'Normal';
 }
+
+// ── Post-deload ramp (Week 1 CNS intro → Week 2 PR window) ──────────────────
+// Evidence basis:
+//  - Week 1 (Israetel/RP, Helms, Coleman et al. 2024 PeerJ): ease back into
+//    working loads (~95%) at 2–3 RIR to clear technical rust and avoid early DOMS.
+//  - Week 2 (Pritchard et al. 2015, Mujika tapering): fatigue is dissipated and
+//    CNS readiness peaks ~10–16 days post-deload — ideal for a working-set PR.
+export const POST_DELOAD_W1_LOAD_FACTOR = 0.95;
+export const POST_DELOAD_W1_RIR_RANGE = '2–3';
+export const POST_DELOAD_W2_RIR_RANGE = '0–1';
+
+export type PostDeloadPhase = 1 | 2;
+
+export type PostDeloadAdvice = {
+  phase: PostDeloadPhase;
+  effectiveWeight: number;
+  targetRepsLabel: string | null;
+  rirRange: string;
+  isLoadPR: boolean;
+  headline: string;
+  reason: string;
+};
+
+export function postDeloadAdvice(
+  phase: PostDeloadPhase,
+  effectiveLoad: number,
+  opts: { lastReps?: number | null; targetRepMin?: number | null; targetRepMax?: number | null },
+): PostDeloadAdvice {
+  if (phase === 1) {
+    return {
+      phase: 1,
+      effectiveWeight: roundToNearest(effectiveLoad * POST_DELOAD_W1_LOAD_FACTOR, 2.5),
+      targetRepsLabel: opts.targetRepMin && opts.targetRepMax
+        ? `${opts.targetRepMin}–${opts.targetRepMax} reps`
+        : null,
+      rirRange: POST_DELOAD_W1_RIR_RANGE,
+      isLoadPR: false,
+      headline: 'Post-Deload Week 1 · CNS Intro',
+      reason: 'Ease back into working loads after your deload — re-groove CNS coordination and stay 2–3 reps shy of failure to avoid early DOMS.',
+    };
+  }
+
+  const nearTop = opts.lastReps != null && opts.targetRepMax != null && opts.lastReps >= opts.targetRepMax - 1;
+  let effectiveWeight: number;
+  let targetRepsLabel: string | null;
+  let isLoadPR: boolean;
+
+  if (nearTop) {
+    const bump = effectiveLoad >= 100 ? 5 : 2.5;
+    effectiveWeight = roundToNearest(effectiveLoad + bump, 2.5);
+    targetRepsLabel = opts.targetRepMin && opts.targetRepMax
+      ? `${opts.targetRepMin}–${opts.targetRepMax} reps`
+      : null;
+    isLoadPR = true;
+  } else {
+    effectiveWeight = roundToNearest(effectiveLoad, 2.5);
+    const nextLow = opts.lastReps != null ? opts.lastReps + 1 : null;
+    const nextHigh = opts.lastReps != null
+      ? (opts.targetRepMax ? Math.min(opts.targetRepMax, opts.lastReps + 2) : opts.lastReps + 2)
+      : null;
+    targetRepsLabel = nextLow != null
+      ? (nextHigh != null && nextHigh > nextLow ? `${nextLow}–${nextHigh} reps` : `${nextLow} reps`)
+      : null;
+    isLoadPR = false;
+  }
+
+  return {
+    phase: 2,
+    effectiveWeight,
+    targetRepsLabel,
+    rirRange: POST_DELOAD_W2_RIR_RANGE,
+    isLoadPR,
+    headline: 'Post-Deload Week 2 · PR Window',
+    reason: 'Fatigue is cleared and CNS readiness peaks now (days 10–16 post-deload) — ideal window for a working-set PR.',
+  };
+}

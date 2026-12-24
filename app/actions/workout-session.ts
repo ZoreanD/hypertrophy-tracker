@@ -163,7 +163,7 @@ export async function getExerciseHistory(
     const recentSets = await prisma.set.findMany({
       where: {
         exerciseId,
-        workout: { profileId },
+        workout: { profileId, trainingState: { not: 'DELOAD' } },
         isWarmup: false,
       },
       include: {
@@ -539,6 +539,7 @@ export async function finishWorkout(
           workout: {
             profileId: profile.id,
             focus: workout.focus,
+            trainingState: { not: 'DELOAD' },
           },
           isWarmup: false,
           NOT: { workoutId },
@@ -690,7 +691,7 @@ export async function finishWorkout(
         const overResting = avgRestSecs !== null && avgRestSecs > 300;
 
         let restNote: string | null = null;
-        if (underResting) {
+        if (underResting && !suppressDeclines) {
           restNote = `Avg rest: ${avgRestSecs}s (planned ${plannedRestSecs}s). Under-resting may explain lower reps.`;
         } else if (overResting) {
           restNote = `Avg rest: ${avgRestSecs}s — unusually long. Equipment wait or distraction?`;
@@ -704,9 +705,9 @@ export async function finishWorkout(
       // them tells the lifter to deload when they are already deloading.
       if (progressionFlag === 'declined' && (suppressDeclines || wasEndedEarly)) {
         progressionFlag = 'not_compared';
-        progressionNote = wasEndedEarly
-          ? `Stopped at ${countWorkingSets(setsForExercise)}${plannedSummary ? ` of ${plannedSummary.sets}` : ''} sets by choice — not compared to last time.`
-          : `${stateLabel(trainingState as TrainingState)} session — lower numbers expected, not counted as a decline.`;
+        progressionNote = suppressDeclines
+          ? `${stateLabel(trainingState as TrainingState)} session — lower numbers expected, not counted as a decline.`
+          : `Stopped at ${countWorkingSets(setsForExercise)}${plannedSummary ? ` of ${plannedSummary.sets}` : ''} sets by choice — not compared to last time.`;
       }
 
       exerciseSummaries.push({

@@ -71,3 +71,44 @@ export async function returnContext(
   }
   return null;
 }
+
+export type PostDeloadInfo = {
+  phase: 1 | 2;
+  daysSinceDeload: number;
+};
+
+/**
+ * Where this workout sits relative to the lifter's most recent completed DELOAD
+ * session:
+ *  - Days 0–2: still mid-deload-week (returns null)
+ *  - Days 3–9: Post-Deload Week 1 (CNS Intro)
+ *  - Days 10–16: Post-Deload Week 2 (PR Window)
+ *  - Days 17+: back to normal accumulation (returns null)
+ */
+export async function postDeloadContext(
+  profileId: string,
+  workoutId: string,
+  workoutDate: Date,
+): Promise<PostDeloadInfo | null> {
+  const lastDeload = await prisma.workout.findFirst({
+    where: {
+      profileId,
+      trainingState: 'DELOAD',
+      durationMins: { gt: 0 },
+      id: { not: workoutId },
+      date: { lt: workoutDate },
+    },
+    orderBy: { date: 'desc' },
+    select: { date: true },
+  });
+  if (!lastDeload) return null;
+
+  const daysSinceDeload = Math.floor((workoutDate.getTime() - lastDeload.date.getTime()) / 86400000);
+  if (daysSinceDeload >= 3 && daysSinceDeload <= 9) {
+    return { phase: 1, daysSinceDeload };
+  }
+  if (daysSinceDeload >= 10 && daysSinceDeload <= 16) {
+    return { phase: 2, daysSinceDeload };
+  }
+  return null;
+}
