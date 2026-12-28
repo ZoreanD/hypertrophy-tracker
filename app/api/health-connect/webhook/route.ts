@@ -99,8 +99,39 @@ export async function POST(req: NextRequest) {
     const miles = formatMiles(latest.distanceMeters);
     summary = `Synced ${synced} activit${synced === 1 ? 'y' : 'ies'} (latest: ${formatSportLabel(latest.sportType)}${miles ? ` · ${miles}` : ''})`;
   } else {
-    const keyList = topLevelKeys.join(', ') || 'none';
-    summary = `Received payload (0 cardio sessions; keys: ${keyList})`;
+    let details: string;
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const entries = Object.entries(body as Record<string, unknown>).map(([k, v]) => {
+        if (!Array.isArray(v)) return k;
+        if (v.length === 0) return `${k}(0)`;
+        const first = v[0];
+        if (first && typeof first === 'object' && !Array.isArray(first)) {
+          const fObj = first as Record<string, unknown>;
+          const fKeys = Object.keys(fObj);
+          const metaObj =
+            fObj.metadata && typeof fObj.metadata === 'object' && !Array.isArray(fObj.metadata)
+              ? (fObj.metadata as Record<string, unknown>)
+              : null;
+          const src =
+            typeof fObj.source === 'string'
+              ? fObj.source
+              : typeof fObj.dataOrigin === 'string'
+                ? fObj.dataOrigin
+                : metaObj && typeof metaObj.dataOrigin === 'string'
+                  ? metaObj.dataOrigin
+                  : null;
+          const parts = [...fKeys];
+          if (src) parts.push(`source=${src}`);
+          return `${k}(${v.length}${parts.length > 0 ? `: ${parts.join(',')}` : ''})`;
+        }
+        return `${k}(${v.length})`;
+      });
+      details = entries.join(', ') || 'none';
+    } else {
+      details = topLevelKeys.join(', ') || 'none';
+    }
+    const rawSummary = `Received payload (0 cardio sessions; ${details})`;
+    summary = rawSummary.length > 500 ? `${rawSummary.slice(0, 497)}...` : rawSummary;
   }
 
   await prisma.profile.update({
