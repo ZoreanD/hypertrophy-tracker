@@ -28,13 +28,16 @@ import {
 type LayerId = 'street' | 'dark' | 'topo' | 'svg';
 type MarkerMode = '1' | '0.5' | 'off';
 
+const CARTO_API_KEY =
+  process.env.NEXT_PUBLIC_CARTO_API_KEY || 'cb1_5wpq_1_478f893f623b18e5051f1851';
+
 const TILE_LAYERS: Record<Exclude<LayerId, 'svg'>, { url: string; attr: string }> = {
   street: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    url: `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`,
     attr: '&copy; OpenStreetMap &copy; CARTO',
   },
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    url: `https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`,
     attr: '&copy; OpenStreetMap &copy; CARTO',
   },
   topo: {
