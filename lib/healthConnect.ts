@@ -166,9 +166,9 @@ export function parseHealthConnectPayload(
       ? (root.data as Record<string, unknown>)
       : root;
 
-    sessions = getArray(root, ['exercise_sessions', 'exerciseSessions']);
+    sessions = getArray(root, ['exercise', 'exercises', 'exercise_sessions', 'exerciseSessions']);
     if (sessions.length === 0 && nested !== root) {
-      sessions = getArray(nested, ['exercise_sessions', 'exerciseSessions']);
+      sessions = getArray(nested, ['exercise', 'exercises', 'exercise_sessions', 'exerciseSessions']);
     }
     if (sessions.length === 0) {
       const records = getArray(root, ['records']);
@@ -177,11 +177,13 @@ export function parseHealthConnectPayload(
         return rt.includes('EXERCISE') || 'exercise_type' in r || 'exerciseType' in r;
       });
     }
-    root = nested !== root && Object.keys(getArray(root, ['distance', 'heart_rate'])).length === 0 ? nested : root;
+    root = nested !== root && getArray(root, ['distance', 'heart_rate', 'active_calories']).length === 0 ? nested : root;
   }
 
   const distanceRecords = getArray(root, ['distance', 'distance_records', 'distanceRecords']);
   const calorieRecords = getArray(root, [
+    'active_calories',
+    'total_calories',
     'active_calories_burned',
     'activeCaloriesBurned',
     'total_calories_burned',
@@ -193,6 +195,11 @@ export function parseHealthConnectPayload(
   let skipped = 0;
 
   for (const s of sessions) {
+    if (s.deleted === true) {
+      skipped += 1;
+      continue;
+    }
+
     const rawType = s.exercise_type ?? s.exerciseType ?? s.type ?? s.activity_type ?? s.activityType;
     const sportType = normalizeSportType(rawType);
     if (SKIPPED_SPORT_TYPES.has(sportType)) {
@@ -224,13 +231,13 @@ export function parseHealthConnectPayload(
     const winEnd = effectiveEnd.getTime() + 60_000;
 
     let distanceMeters = extractObjectDistance(
-      s.distance_meters ?? s.distanceMeters ?? s.distance,
+      s.distance_meters ?? s.distanceMeters ?? s.total_distance_meters ?? s.total_distance ?? s.distance,
     );
     if (distanceMeters == null && distanceRecords.length > 0) {
       let sum = 0;
       let matched = false;
       for (const dr of distanceRecords) {
-        const t = toDate(dr.start_time ?? dr.startTime ?? dr.time ?? dr.timestamp);
+        const t = toDate(dr.start_time ?? dr.startTime ?? dr.end_time ?? dr.endTime ?? dr.time ?? dr.timestamp);
         if (!t) continue;
         const ms = t.getTime();
         if (ms >= winStart && ms <= winEnd) {
@@ -245,17 +252,17 @@ export function parseHealthConnectPayload(
     }
 
     let activeCalories = extractObjectCalories(
-      s.active_calories_kcal ?? s.activeCaloriesKcal ?? s.active_calories ?? s.activeCalories ?? s.calories,
+      s.active_calories_kcal ?? s.activeCaloriesKcal ?? s.active_calories ?? s.activeCalories ?? s.total_calories ?? s.calories,
     );
     if (activeCalories == null && calorieRecords.length > 0) {
       let sum = 0;
       let matched = false;
       for (const cr of calorieRecords) {
-        const t = toDate(cr.start_time ?? cr.startTime ?? cr.time ?? cr.timestamp);
+        const t = toDate(cr.start_time ?? cr.startTime ?? cr.end_time ?? cr.endTime ?? cr.time ?? cr.timestamp);
         if (!t) continue;
         const ms = t.getTime();
         if (ms >= winStart && ms <= winEnd) {
-          const cal = extractObjectCalories(cr.energy_kcal ?? cr.energy ?? cr.kcal ?? cr.calories ?? cr.value);
+          const cal = extractObjectCalories(cr.active_calories ?? cr.total_calories ?? cr.energy_kcal ?? cr.energy ?? cr.kcal ?? cr.calories ?? cr.value);
           if (cal != null && cal > 0) {
             sum += cal;
             matched = true;

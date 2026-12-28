@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
     const miles = formatMiles(latest.distanceMeters);
     summary = `Synced ${synced} activit${synced === 1 ? 'y' : 'ies'} (latest: ${formatSportLabel(latest.sportType)}${miles ? ` · ${miles}` : ''})`;
   } else {
-    const keyList = topLevelKeys.slice(0, 8).join(', ') || 'none';
+    const keyList = topLevelKeys.join(', ') || 'none';
     summary = `Received payload (0 cardio sessions; keys: ${keyList})`;
   }
 
