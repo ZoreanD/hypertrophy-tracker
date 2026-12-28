@@ -98,13 +98,27 @@ export default async function CalendarPage({
     orderBy: { createdAt: 'desc' },
   });
 
-  const cardioActivities = await prisma.cardioActivity.findMany({
-    where: {
-      profileId: profile.id,
-      date: { gte: start, lte: end },
-    },
-    orderBy: { startedAt: 'asc' },
-  });
+  const [cardioActivities, scheduledCardio, cardioRoutines] = await Promise.all([
+    prisma.cardioActivity.findMany({
+      where: {
+        profileId: profile.id,
+        date: { gte: start, lte: end },
+      },
+      orderBy: { startedAt: 'asc' },
+    }),
+    prisma.scheduledCardio.findMany({
+      where: {
+        profileId: profile.id,
+        date: { gte: start, lte: end },
+      },
+      include: { cardioRoutine: true },
+      orderBy: { date: 'asc' },
+    }),
+    prisma.cardioRoutine.findMany({
+      where: { profileId: profile.id },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
 
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100 md:p-12">
@@ -135,6 +149,18 @@ export default async function CalendarPage({
             distanceMeters: c.distanceMeters,
             activeCalories: c.activeCalories,
             avgHeartRate: c.avgHeartRate,
+          }))}
+          scheduledCardio={scheduledCardio.map((sc) => ({
+            id: sc.id,
+            date: sc.date.toISOString(),
+            cardioRoutineId: sc.cardioRoutineId,
+            routineName: sc.cardioRoutine.name,
+            intensityZone: sc.cardioRoutine.intensityZone,
+          }))}
+          cardioRoutines={cardioRoutines.map((r) => ({
+            id: r.id,
+            name: r.name,
+            intensityZone: r.intensityZone,
           }))}
           routines={routines.map((r) => ({
             id: r.id,

@@ -70,6 +70,7 @@ model Profile {
   cardioActivities  CardioActivity[]
   cardioGoals       CardioGoal[]
   cardioRoutines    CardioRoutine[]
+  scheduledCardio   ScheduledCardio[]
 
   // Social graph (Strava-style, one-way, open)
   following            Follow[]              @relation("Following")  // rows where I am the follower
@@ -530,8 +531,24 @@ model CardioRoutine {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  profile    Profile          @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  activities CardioActivity[]
+  profile         Profile           @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  activities      CardioActivity[]
+  scheduledCardio ScheduledCardio[]
 
   @@index([profileId])
+}
+
+model ScheduledCardio {
+  id              String   @id @default(uuid())
+  profileId       String
+  cardioRoutineId String
+  date            DateTime
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  profile       Profile       @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  cardioRoutine CardioRoutine @relation(fields: [cardioRoutineId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, date, cardioRoutineId])
+  @@index([profileId, date])
 }

@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28-live-run';
+export const CHANGELOG_VERSION = '2026.12.28-cardio-goals-audio';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-28',
+    title: '3-2-1-Run countdown, goal cues, VDOT & cardio routines',
+    body: 'Added headphone 3-2-1-Run start countdown and Strava-style mile & goal-crossing voice cues ("1 mile in 9 minutes 20 seconds", ahead/behind goal pace, "Goal reached!"), plus Running Goals, Daniels-Gilbert VDOT & Riegel calculator, starter Cardio Routines with Calendar scheduling, compensated TDEE (0.72×14d net avg), and leg-day interference alerts.',
+    tag: 'new',
+  },
   {
     date: '2026-12-28',
     title: 'Live In-App Run Tracker & encrypted routes',

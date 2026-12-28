@@ -3,7 +3,12 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '../../lib/auth';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { computeSingleRunCap30d, metersToMiles, type RunSegment } from '../../lib/runningMath';
+import {
+  calculateVdot,
+  computeSingleRunCap30d,
+  metersToMiles,
+  type RunSegment,
+} from '../../lib/runningMath';
 import {
   computeCompensatedCardioAllowance,
   assessIntensityDistribution,
@@ -34,13 +39,23 @@ export default async function CardioPage() {
   const fourteenDaysAgo = new Date(now.getTime() - 14 * 86400000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
-  const activities = await prisma.cardioActivity.findMany({
-    where: {
-      profileId: profile.id,
-      startedAt: { gte: ninetyDaysAgo },
-    },
-    orderBy: { startedAt: 'desc' },
-  });
+  const [activities, goals, routines] = await Promise.all([
+    prisma.cardioActivity.findMany({
+      where: {
+        profileId: profile.id,
+        startedAt: { gte: ninetyDaysAgo },
+      },
+      orderBy: { startedAt: 'desc' },
+    }),
+    prisma.cardioGoal.findMany({
+      where: { profileId: profile.id },
+      orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+    }),
+    prisma.cardioRoutine.findMany({
+      where: { profileId: profile.id },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
 
   const last7 = activities.filter((a) => a.startedAt >= sevenDaysAgo);
   const last14 = activities.filter((a) => a.startedAt >= fourteenDaysAgo);
@@ -73,6 +88,24 @@ export default async function CardioPage() {
     })),
   );
 
+  // Best recent running benchmark for pre-populating VDOT calculator
+  let bestBenchmark: { distanceMeters: number; durationSecs: number; vdot: number; title: string } | null = null;
+  for (const a of activities) {
+    if (!a.sportType.toUpperCase().includes('RUN')) continue;
+    const dist = a.distanceMeters ?? 0;
+    const dur = a.elapsedSecs ?? a.durationSecs;
+    if (dist < 800 || dur < 120) continue;
+    const vdot = calculateVdot(dist, dur);
+    if (vdot != null && (!bestBenchmark || vdot > bestBenchmark.vdot)) {
+      bestBenchmark = {
+        distanceMeters: dist,
+        durationSecs: dur,
+        vdot,
+        title: a.title ?? 'Recent Run',
+      };
+    }
+  }
+
   const todayStr = todayInZone(resolveTimeZone(profile.timezone));
 
   const serialized = activities.map((a) => {
@@ -100,6 +133,38 @@ export default async function CardioPage() {
     };
   });
 
+  const serializedGoals = goals.map((g) => ({
+    id: g.id,
+    goalType: g.goalType,
+    title: g.title,
+    targetDistanceM: g.targetDistanceM,
+    targetDurationSecs: g.targetDurationSecs,
+    targetWeeklyMiles: g.targetWeeklyMiles,
+    targetDate: g.targetDate ? g.targetDate.toISOString() : null,
+    priorityMode: g.priorityMode,
+    benchmarkVdot: g.benchmarkVdot,
+    isActive: g.isActive,
+  }));
+
+  const serializedRoutines = routines.map((r) => {
+    const wu = r.warmupJson && typeof r.warmupJson === 'object' ? (r.warmupJson as { notes?: string }) : null;
+    const cd = r.cooldownJson && typeof r.cooldownJson === 'object' ? (r.cooldownJson as { notes?: string }) : null;
+    const steps = Array.isArray(r.stepsJson)
+      ? (r.stepsJson as Array<{ label: string; targetMiles?: number | null; targetMins?: number | null; zone?: string }>)
+      : [];
+    return {
+      id: r.id,
+      name: r.name,
+      sportType: r.sportType,
+      intensityZone: r.intensityZone,
+      weeklyFrequency: r.weeklyFrequency,
+      warmupNotes: wu?.notes ?? null,
+      cooldownNotes: cd?.notes ?? null,
+      notes: r.notes,
+      steps,
+    };
+  });
+
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100 md:p-12">
       <div className="mx-auto max-w-4xl space-y-8">
@@ -110,7 +175,7 @@ export default async function CardioPage() {
             </Link>
             <h1 className="text-3xl font-bold tracking-tight text-white">Cardio Hub</h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Import GPX runs, log split sessions, and monitor safe mileage & concurrent training load.
+              Track runs live, import GPX, set dual hypertrophy/running goals, and schedule cardio routines.
             </p>
           </div>
         </header>
@@ -130,6 +195,9 @@ export default async function CardioPage() {
             tdeeAllowance,
           }}
           activities={serialized}
+          goals={serializedGoals}
+          routines={serializedRoutines}
+          bestBenchmark={bestBenchmark}
         />
       </div>
     </main>

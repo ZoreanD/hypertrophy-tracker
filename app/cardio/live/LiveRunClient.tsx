@@ -7,6 +7,12 @@ import { saveLiveRunActivity } from '../../actions/cardio';
 import { getGpsProvider, type GpsFix } from '../../../lib/gpsProvider';
 import { encryptRoute } from '../../../lib/routeCrypto';
 import {
+  buildGoalReachedAnnouncement,
+  buildSplitAnnouncement,
+  playCueTone,
+  speakCue,
+} from '../../../lib/runAudio';
+import {
   analyzeTypedGpsSegments,
   formatHMS,
   formatPaceSecs,
@@ -19,7 +25,7 @@ import {
 
 export const ACTIVE_RUN_STORAGE_KEY = 'zh-active-run-v1';
 
-type RunStatus = 'idle' | 'running' | 'paused' | 'finishing';
+type RunStatus = 'idle' | 'countdown' | 'running' | 'paused' | 'finishing';
 
 type LiveSegment = {
   type: RunSegmentType;
@@ -34,6 +40,23 @@ type LiveSplitEntry = {
 
 type RoutePrivacyMode = 'standard' | 'encrypted' | 'omit';
 
+export type ActiveGoalProp = {
+  id: string;
+  title: string;
+  goalType: string;
+  targetDistanceM: number | null;
+  targetDurationSecs: number | null;
+};
+
+export type RoutineOptionProp = {
+  id: string;
+  name: string;
+  sportType: string;
+  intensityZone: string;
+  warmupNotes: string | null;
+  steps: Array<{ label: string; targetMiles?: number | null; targetMins?: number | null; zone?: string }>;
+};
+
 type PersistedRun = {
   status: RunStatus;
   sportType: string;
@@ -41,12 +64,20 @@ type PersistedRun = {
   trainingState: string;
   autoPause: boolean;
   voiceCallouts: boolean;
+  splitIntervalMiles: number;
+  sessionGoalLabel: string;
+  sessionGoalDistM: number;
+  sessionGoalDurationSecs: number | null;
+  cardioRoutineId: string;
+  goalAnnounced: boolean;
   startedAtMs: number | null;
   pausedTotalMs: number;
   pausedSinceMs: number | null;
   segments: LiveSegment[];
   activeSegIdx: number;
   liveSplits: LiveSplitEntry[];
+  lastCueStep: number;
+  lastCueTimeSecs: number;
 };
 
 const ZONE_OPTIONS = [
@@ -57,6 +88,13 @@ const ZONE_OPTIONS = [
   { value: 'INTERVAL', label: 'Interval (VO₂max)' },
   { value: 'REPETITION', label: 'Repetition / Strides' },
   { value: 'RACE', label: 'Race / Time Trial' },
+];
+
+const TARGET_PRESETS = [
+  { key: 'none', label: 'No distance target', distM: 0, durSecs: null as number | null },
+  { key: '1mi', label: '1 Mile', distM: METERS_PER_MILE, durSecs: null as number | null },
+  { key: '5k', label: '5K (3.11 mi)', distM: 5000, durSecs: null as number | null },
+  { key: '10k', label: '10K (6.21 mi)', distM: 10000, durSecs: null as number | null },
 ];
 
 function computePointsDist(points: GpsPoint[]): number {
@@ -117,18 +155,6 @@ function defaultRunTitle(sportType: string): string {
   return `${tod} ${noun}`;
 }
 
-function speakText(text: string) {
-  try {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.05;
-      window.speechSynthesis.speak(utter);
-    }
-  } catch {
-    // Voice callouts are best-effort only
-  }
-}
-
 function LiveTrailSvg({ points }: { points: GpsPoint[] }) {
   if (points.length < 2) {
     return (
@@ -179,25 +205,52 @@ function LiveTrailSvg({ points }: { points: GpsPoint[] }) {
 export default function LiveRunClient({
   weightKg,
   safeCapMiles,
+  activeGoal = null,
+  routines = [],
+  initialRoutineId = '',
 }: {
   weightKg: number;
   safeCapMiles: number | null;
+  activeGoal?: ActiveGoalProp | null;
+  routines?: RoutineOptionProp[];
+  initialRoutineId?: string;
 }) {
   const router = useRouter();
+  const initialRoutine = routines.find((r) => r.id === initialRoutineId) ?? null;
+
+  const hasDistanceGoal = !!(activeGoal && activeGoal.targetDistanceM && activeGoal.targetDistanceM > 0);
 
   const [status, setStatus] = useState<RunStatus>('idle');
-  const [sportType, setSportType] = useState('RUNNING');
-  const [intensityZone, setIntensityZone] = useState('EASY');
+  const [sportType, setSportType] = useState(initialRoutine?.sportType || 'RUNNING');
+  const [intensityZone, setIntensityZone] = useState(initialRoutine?.intensityZone || 'EASY');
   const [trainingState, setTrainingState] = useState('NORMAL');
   const [autoPause, setAutoPause] = useState(true);
   const [voiceCallouts, setVoiceCallouts] = useState(true);
+  const [countdownSecs, setCountdownSecs] = useState<number>(3);
+  const [splitIntervalMiles, setSplitIntervalMiles] = useState<number>(1.0);
+  const [selectedRoutineId, setSelectedRoutineId] = useState<string>(initialRoutine?.id ?? '');
 
+  // Session target state (defaults to active distance goal if present)
+  const [targetKey, setTargetKey] = useState<string>(hasDistanceGoal ? 'active_goal' : 'none');
+  const [sessionGoalLabel, setSessionGoalLabel] = useState<string>(hasDistanceGoal ? activeGoal!.title : '');
+  const [sessionGoalDistM, setSessionGoalDistM] = useState<number>(hasDistanceGoal ? activeGoal!.targetDistanceM! : 0);
+  const [sessionGoalDurationSecs, setSessionGoalDurationSecs] = useState<number | null>(
+    hasDistanceGoal ? activeGoal!.targetDurationSecs : null,
+  );
+
+  // Countdown state
+  const [countdownRemaining, setCountdownRemaining] = useState<number>(3);
+  const [countdownWarmup, setCountdownWarmup] = useState<boolean>(false);
+
+  // Active run state
   const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
   const [pausedTotalMs, setPausedTotalMs] = useState(0);
   const [pausedSinceMs, setPausedSinceMs] = useState<number | null>(null);
   const [segments, setSegments] = useState<LiveSegment[]>([]);
   const [activeSegIdx, setActiveSegIdx] = useState(0);
   const [liveSplits, setLiveSplits] = useState<LiveSplitEntry[]>([]);
+  const [goalReached, setGoalReached] = useState(false);
+  const [lastCueText, setLastCueText] = useState<string | null>(null);
 
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -218,8 +271,12 @@ export default function LiveRunClient({
 
   const lastSaveRef = useRef<number>(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastAnnouncedMileRef = useRef<number>(0);
   const lastMileTimeSecsRef = useRef<number>(0);
+  const lastCueStepRef = useRef<number>(0);
+  const lastCueTimeSecsRef = useRef<number>(0);
+  const goalAnnouncedRef = useRef<boolean>(false);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   const stateRef = useRef<PersistedRun | null>(null);
@@ -230,12 +287,20 @@ export default function LiveRunClient({
     trainingState,
     autoPause,
     voiceCallouts,
+    splitIntervalMiles,
+    sessionGoalLabel,
+    sessionGoalDistM,
+    sessionGoalDurationSecs,
+    cardioRoutineId: selectedRoutineId,
+    goalAnnounced: goalReached,
     startedAtMs,
     pausedTotalMs,
     pausedSinceMs,
     segments,
     activeSegIdx,
     liveSplits,
+    lastCueStep: lastCueStepRef.current,
+    lastCueTimeSecs: lastCueTimeSecsRef.current,
   };
 
   function persistSnapshot(snap: PersistedRun | null) {
@@ -244,7 +309,7 @@ export default function LiveRunClient({
       saveTimerRef.current = null;
     }
     try {
-      if (!snap || snap.status === 'idle') {
+      if (!snap || snap.status === 'idle' || snap.status === 'countdown') {
         localStorage.removeItem(ACTIVE_RUN_STORAGE_KEY);
       } else {
         localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(snap));
@@ -262,16 +327,50 @@ export default function LiveRunClient({
     }
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      if (stateRef.current && stateRef.current.status !== 'idle') {
+      if (stateRef.current && stateRef.current.status !== 'idle' && stateRef.current.status !== 'countdown') {
         persistSnapshot(stateRef.current);
       }
     }, 250);
   }
 
+  function announce(text: string, tone: 'tick' | 'go' | 'split' | 'goal', interrupt = false) {
+    if (!voiceCallouts) {
+      setLastCueText(text);
+      return;
+    }
+    playCueTone(tone);
+    speakCue(text, { interrupt, onCue: (t) => setLastCueText(t) });
+  }
+
+  function handleRoutineChange(newId: string) {
+    setSelectedRoutineId(newId);
+    const found = routines.find((r) => r.id === newId);
+    if (found) {
+      setSportType(found.sportType);
+      setIntensityZone(found.intensityZone);
+    }
+  }
+
+  function handleTargetKeyChange(key: string) {
+    setTargetKey(key);
+    if (key === 'active_goal' && activeGoal && activeGoal.targetDistanceM) {
+      setSessionGoalLabel(activeGoal.title);
+      setSessionGoalDistM(activeGoal.targetDistanceM);
+      setSessionGoalDurationSecs(activeGoal.targetDurationSecs);
+      return;
+    }
+    const preset = TARGET_PRESETS.find((p) => p.key === key);
+    if (preset) {
+      setSessionGoalLabel(preset.key === 'none' ? '' : preset.label);
+      setSessionGoalDistM(preset.distM);
+      setSessionGoalDurationSecs(preset.durSecs);
+    }
+  }
+
   // Flush unsaved GPS points immediately if user switches apps, locks phone, or reloads
   useEffect(() => {
     const flush = () => {
-      if (stateRef.current && stateRef.current.status !== 'idle') {
+      if (stateRef.current && stateRef.current.status !== 'idle' && stateRef.current.status !== 'countdown') {
         persistSnapshot(stateRef.current);
       }
     };
@@ -283,6 +382,7 @@ export default function LiveRunClient({
       window.removeEventListener('beforeunload', flush);
       document.removeEventListener('visibilitychange', flush);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
     };
   }, []);
 
@@ -293,23 +393,38 @@ export default function LiveRunClient({
       const raw = localStorage.getItem(ACTIVE_RUN_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as PersistedRun;
-        if (parsed && parsed.status && parsed.status !== 'idle' && Array.isArray(parsed.segments) && parsed.segments.length > 0) {
+        if (
+          parsed &&
+          parsed.status &&
+          parsed.status !== 'idle' &&
+          parsed.status !== 'countdown' &&
+          Array.isArray(parsed.segments) &&
+          parsed.segments.length > 0
+        ) {
           setStatus(parsed.status);
           setSportType(parsed.sportType || 'RUNNING');
           setIntensityZone(parsed.intensityZone || 'EASY');
           setTrainingState(parsed.trainingState || 'NORMAL');
           setAutoPause(parsed.autoPause !== false);
           setVoiceCallouts(parsed.voiceCallouts !== false);
+          setSplitIntervalMiles(parsed.splitIntervalMiles ?? 1.0);
+          setSessionGoalLabel(parsed.sessionGoalLabel ?? '');
+          setSessionGoalDistM(parsed.sessionGoalDistM ?? 0);
+          setSessionGoalDurationSecs(parsed.sessionGoalDurationSecs ?? null);
+          setSelectedRoutineId(parsed.cardioRoutineId ?? '');
+          setGoalReached(Boolean(parsed.goalAnnounced));
+          goalAnnouncedRef.current = Boolean(parsed.goalAnnounced);
           setStartedAtMs(parsed.startedAtMs ?? null);
           setPausedTotalMs(parsed.pausedTotalMs ?? 0);
           setPausedSinceMs(parsed.pausedSinceMs ?? null);
           setSegments(parsed.segments);
           setActiveSegIdx(Math.min(parsed.activeSegIdx ?? 0, parsed.segments.length - 1));
-          setLiveSplits(Array.isArray(parsed.liveSplits) ? parsed.liveSplits : []);
-          lastAnnouncedMileRef.current = Array.isArray(parsed.liveSplits) ? parsed.liveSplits.length : 0;
-          lastMileTimeSecsRef.current = Array.isArray(parsed.liveSplits)
-            ? parsed.liveSplits.reduce((sum, sp) => sum + (Number(sp.secs) || 0), 0)
-            : 0;
+          const splits = Array.isArray(parsed.liveSplits) ? parsed.liveSplits : [];
+          setLiveSplits(splits);
+          lastAnnouncedMileRef.current = splits.length;
+          lastMileTimeSecsRef.current = splits.reduce((sum, sp) => sum + (Number(sp.secs) || 0), 0);
+          lastCueStepRef.current = parsed.lastCueStep ?? 0;
+          lastCueTimeSecsRef.current = parsed.lastCueTimeSecs ?? 0;
           if (parsed.status === 'finishing') {
             setTitle(defaultRunTitle(parsed.sportType || 'RUNNING'));
           }
@@ -329,9 +444,9 @@ export default function LiveRunClient({
     return () => clearInterval(id);
   }, [status]);
 
-  // Wake Lock while running
+  // Wake Lock while running or counting down
   useEffect(() => {
-    if (status !== 'running') {
+    if (status !== 'running' && status !== 'countdown') {
       if (wakeLockRef.current) {
         wakeLockRef.current.release().catch(() => {});
         wakeLockRef.current = null;
@@ -368,9 +483,9 @@ export default function LiveRunClient({
     };
   }, [status]);
 
-  // GPS subscription while running
+  // GPS subscription (warms up during countdown without recording points until GO)
   useEffect(() => {
-    if (!hydrated || status !== 'running') return;
+    if (!hydrated || (status !== 'running' && status !== 'countdown')) return;
     const provider = getGpsProvider();
     setGpsError(null);
 
@@ -378,6 +493,8 @@ export default function LiveRunClient({
       (fix: GpsFix) => {
         setGpsAccuracy(fix.accuracy);
         setGpsError(null);
+        if (stateRef.current?.status !== 'running') return;
+
         const pt: GpsPoint = {
           lat: fix.lat,
           lon: fix.lon,
@@ -448,10 +565,18 @@ export default function LiveRunClient({
     };
   }, [segments, activeSegIdx, autoPause, startedAtMs, pausedTotalMs, pausedSinceMs, nowMs]);
 
-  // Voice mile split callouts
+  const targetPaceSecsPerMi =
+    sessionGoalDistM > 0 && sessionGoalDurationSecs != null && sessionGoalDurationSecs > 0
+      ? sessionGoalDurationSecs / (sessionGoalDistM / METERS_PER_MILE)
+      : null;
+
+  // Strava-style mile/half-mile voice announcements + Goal-Crossing trigger
   useEffect(() => {
     if (status !== 'running' || !telemetry.hasWorkSeg) return;
-    const completedMiles = Math.floor(telemetry.workDistM / METERS_PER_MILE);
+    const workMiles = telemetry.workDistM / METERS_PER_MILE;
+
+    // 1. Update whole-mile split badges
+    const completedMiles = Math.floor(workMiles);
     if (completedMiles > lastAnnouncedMileRef.current && completedMiles > 0) {
       const splitSecs = Math.max(1, telemetry.workMovingSecs - lastMileTimeSecsRef.current);
       lastAnnouncedMileRef.current = completedMiles;
@@ -460,26 +585,84 @@ export default function LiveRunClient({
       setLiveSplits((prev) => {
         const next = [...prev, { mile: completedMiles, secs: splitSecs }];
         if (stateRef.current) {
-          persistSnapshot({ ...stateRef.current, liveSplits: next });
+          stateRef.current = { ...stateRef.current, liveSplits: next };
+          persistSnapshot(stateRef.current);
         }
         return next;
       });
+    }
 
-      if (voiceCallouts) {
-        const m = Math.floor(splitSecs / 60);
-        const s = splitSecs % 60;
-        speakText(`Mile ${completedMiles} complete, ${m} minutes ${s} seconds`);
+    // 2. Spoken distance split announcement (0.5 mi or 1.0 mi)
+    if (splitIntervalMiles > 0) {
+      const step = Math.floor((workMiles + 1e-6) / splitIntervalMiles);
+      if (step > lastCueStepRef.current && step >= 1) {
+        const crossedMiles = step * splitIntervalMiles;
+        const cueSplitSecs = Math.max(1, telemetry.workMovingSecs - lastCueTimeSecsRef.current);
+        lastCueStepRef.current = step;
+        lastCueTimeSecsRef.current = telemetry.workMovingSecs;
+
+        const msg = buildSplitAnnouncement({
+          distanceMiles: crossedMiles,
+          totalMovingSecs: telemetry.workMovingSecs,
+          splitSecs: cueSplitSecs,
+          isFirstSplit: step === 1,
+          targetPaceSecsPerMi,
+        });
+        announce(msg, 'split');
+        if (stateRef.current) {
+          stateRef.current = {
+            ...stateRef.current,
+            lastCueStep: step,
+            lastCueTimeSecs: telemetry.workMovingSecs,
+          };
+          persistSnapshot(stateRef.current);
+        }
       }
     }
-  }, [status, telemetry.hasWorkSeg, telemetry.workDistM, telemetry.workMovingSecs, voiceCallouts]);
 
-  function startRun(withWarmup: boolean) {
+    // 3. Goal-crossing celebration cue
+    if (sessionGoalDistM > 0 && !goalAnnouncedRef.current && telemetry.workDistM >= sessionGoalDistM) {
+      goalAnnouncedRef.current = true;
+      setGoalReached(true);
+      const msg = buildGoalReachedAnnouncement(
+        sessionGoalLabel || 'Distance Goal',
+        telemetry.workMovingSecs,
+        sessionGoalDurationSecs,
+      );
+      announce(msg, 'goal');
+      if (stateRef.current) {
+        stateRef.current = { ...stateRef.current, goalAnnounced: true };
+        persistSnapshot(stateRef.current);
+      }
+    }
+  }, [
+    status,
+    telemetry.hasWorkSeg,
+    telemetry.workDistM,
+    telemetry.workMovingSecs,
+    splitIntervalMiles,
+    sessionGoalDistM,
+    sessionGoalLabel,
+    sessionGoalDurationSecs,
+    targetPaceSecsPerMi,
+    voiceCallouts,
+  ]);
+
+  function beginTrackingNow(withWarmup: boolean) {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
     const startMs = Date.now();
     const initialSeg: LiveSegment = withWarmup
       ? { type: 'WARMUP', label: 'Warm-up', points: [] }
       : { type: 'WORK', label: 'Leg 1', points: [] };
     lastAnnouncedMileRef.current = 0;
     lastMileTimeSecsRef.current = 0;
+    lastCueStepRef.current = 0;
+    lastCueTimeSecsRef.current = 0;
+    goalAnnouncedRef.current = false;
+    setGoalReached(false);
     setStartedAtMs(startMs);
     setPausedTotalMs(0);
     setPausedSinceMs(null);
@@ -496,13 +679,62 @@ export default function LiveRunClient({
       trainingState,
       autoPause,
       voiceCallouts,
+      splitIntervalMiles,
+      sessionGoalLabel,
+      sessionGoalDistM,
+      sessionGoalDurationSecs,
+      cardioRoutineId: selectedRoutineId,
+      goalAnnounced: false,
       startedAtMs: startMs,
       pausedTotalMs: 0,
       pausedSinceMs: null,
       segments: [initialSeg],
       activeSegIdx: 0,
       liveSplits: [],
+      lastCueStep: 0,
+      lastCueTimeSecs: 0,
     });
+    announce(withWarmup ? 'Warm-up, go!' : 'Run!', 'go', true);
+  }
+
+  function startRunWithCountdown(withWarmup: boolean) {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    if (countdownSecs <= 0) {
+      beginTrackingNow(withWarmup);
+      return;
+    }
+
+    setCountdownWarmup(withWarmup);
+    setCountdownRemaining(countdownSecs);
+    setStatus('countdown');
+    announce(String(countdownSecs), 'tick', true);
+
+    let remaining = countdownSecs;
+    countdownTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setCountdownRemaining(remaining);
+        announce(String(remaining), 'tick', true);
+      } else {
+        if (countdownTimerRef.current) {
+          clearInterval(countdownTimerRef.current);
+          countdownTimerRef.current = null;
+        }
+        beginTrackingNow(withWarmup);
+      }
+    }, 1000);
+  }
+
+  function cancelCountdown() {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setStatus('idle');
+    setLastCueText(null);
   }
 
   function switchSegment(type: RunSegmentType) {
@@ -554,7 +786,6 @@ export default function LiveRunClient({
 
   function openFinishReview() {
     const now = Date.now();
-    const extraPause = status === 'paused' && pausedSinceMs != null ? 0 : 0;
     setPocketMode(false);
     setSaveError(null);
     if (!title) setTitle(defaultRunTitle(sportType));
@@ -564,7 +795,6 @@ export default function LiveRunClient({
       persistSnapshot({
         ...stateRef.current,
         status: 'finishing',
-        pausedTotalMs: pausedTotalMs + extraPause,
         pausedSinceMs: pausedSinceMs ?? now,
       });
     }
@@ -595,6 +825,8 @@ export default function LiveRunClient({
     setSegments([]);
     setActiveSegIdx(0);
     setLiveSplits([]);
+    setGoalReached(false);
+    goalAnnouncedRef.current = false;
     setStartedAtMs(null);
     setPausedTotalMs(0);
     setPausedSinceMs(null);
@@ -638,6 +870,7 @@ export default function LiveRunClient({
         trimRouteEndsMeters: trimEnds ? 200 : 0,
         omitRoute: privacyMode === 'omit',
         encryptedRoute,
+        cardioRoutineId: selectedRoutineId || null,
       });
 
       if (!res.success) {
@@ -666,6 +899,7 @@ export default function LiveRunClient({
   }
 
   const activeSeg = segments[activeSegIdx];
+  const selectedRoutine = routines.find((r) => r.id === selectedRoutineId) ?? null;
   const gpsBadgeColor =
     gpsAccuracy == null
       ? 'text-zinc-400 border-zinc-700'
@@ -683,6 +917,43 @@ export default function LiveRunClient({
     );
   }
 
+  // ── 3-2-1-Run Countdown Overlay ────────────────────────────────────────────
+  if (status === 'countdown') {
+    return (
+      <div
+        className="flex min-h-[70vh] flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 p-8 text-center space-y-6"
+        role="status"
+        aria-live="assertive"
+      >
+        <p className="text-xs uppercase tracking-widest text-rose-400">
+          {countdownWarmup ? 'Starting Warm-up' : 'Get Ready to Run'} · Warming up GPS
+        </p>
+        <p className="text-9xl font-black tabular-nums text-white animate-pulse">
+          {countdownRemaining}
+        </p>
+        <p className={`rounded-full border px-3 py-1 text-xs ${gpsBadgeColor}`}>
+          {gpsAccuracy != null ? `GPS locked ±${Math.round(gpsAccuracy)}m` : 'Acquiring GPS…'}
+        </p>
+        <div className="flex gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => beginTrackingNow(countdownWarmup)}
+            className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500"
+          >
+            Skip Countdown
+          </button>
+          <button
+            type="button"
+            onClick={cancelCountdown}
+            className="rounded-lg border border-zinc-700 px-5 py-2.5 text-sm text-zinc-300 hover:border-zinc-500"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ── Pre-run Setup ──────────────────────────────────────────────────────────
   if (status === 'idle') {
     return (
@@ -693,7 +964,7 @@ export default function LiveRunClient({
           </Link>
           <h1 className="text-3xl font-bold tracking-tight text-white">Live Run Tracker</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Private, on-device GPS tracking with warm-ups, split runs, mile callouts, and optional AES-256 route encryption.
+            Private GPS tracking with headphone 3-2-1-Run countdown, mile &amp; goal-crossing callouts, split runs, and encrypted maps.
           </p>
         </header>
 
@@ -705,6 +976,44 @@ export default function LiveRunClient({
         )}
 
         <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-4">
+          {routines.length > 0 && (
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Cardio Routine (optional)</label>
+              <select
+                value={selectedRoutineId}
+                onChange={(e) => handleRoutineChange(e.target.value)}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+              >
+                <option value="">Free Run (no routine)</option>
+                {routines.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} — {r.intensityZone}
+                  </option>
+                ))}
+              </select>
+              {selectedRoutine && (
+                <div className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-xs space-y-1">
+                  {selectedRoutine.warmupNotes && (
+                    <p className="text-zinc-300">
+                      <span className="text-emerald-400 font-semibold">Warm-up:</span> {selectedRoutine.warmupNotes}
+                    </p>
+                  )}
+                  {selectedRoutine.steps.length > 0 && (
+                    <ul className="list-disc list-inside text-zinc-400">
+                      {selectedRoutine.steps.map((st, idx) => (
+                        <li key={idx}>
+                          {st.label}
+                          {st.targetMiles ? ` (${st.targetMiles} mi)` : ''}
+                          {st.targetMins ? ` · ~${st.targetMins} min` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs text-zinc-400 mb-1">Sport</label>
@@ -746,6 +1055,51 @@ export default function LiveRunClient({
             </div>
           </div>
 
+          {/* Headphone Countdown & Split Callout Settings */}
+          <div className="grid gap-3 sm:grid-cols-3 border-t border-zinc-800 pt-4">
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Start Countdown</label>
+              <select
+                value={String(countdownSecs)}
+                onChange={(e) => setCountdownSecs(Number(e.target.value))}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+              >
+                <option value="3">3-2-1-Run (3s)</option>
+                <option value="5">5s Countdown</option>
+                <option value="0">Off (start instantly)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Split Announcements</label>
+              <select
+                value={String(splitIntervalMiles)}
+                onChange={(e) => setSplitIntervalMiles(Number(e.target.value))}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+              >
+                <option value="1">Every 1 mile</option>
+                <option value="0.5">Every 0.5 mile</option>
+                <option value="0">Off</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Session Goal Cue</label>
+              <select
+                value={targetKey}
+                onChange={(e) => handleTargetKeyChange(e.target.value)}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+              >
+                {hasDistanceGoal && (
+                  <option value="active_goal">
+                    Active: {activeGoal!.title} ({metersToMiles(activeGoal!.targetDistanceM).toFixed(2)} mi)
+                  </option>
+                )}
+                {TARGET_PRESETS.map((p) => (
+                  <option key={p.key} value={p.key}>{p.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-5 pt-1 text-sm text-zinc-300">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -763,21 +1117,21 @@ export default function LiveRunClient({
                 onChange={(e) => setVoiceCallouts(e.target.checked)}
                 className="accent-emerald-500"
               />
-              Voice mile callouts
+              Headphone audio cues
             </label>
           </div>
 
           <div className="grid gap-3 pt-2 sm:grid-cols-2">
             <button
               type="button"
-              onClick={() => startRun(false)}
+              onClick={() => startRunWithCountdown(false)}
               className="w-full rounded-xl bg-rose-600 py-4 text-base font-bold text-white hover:bg-rose-500 transition"
             >
               Start Working Run
             </button>
             <button
               type="button"
-              onClick={() => startRun(true)}
+              onClick={() => startRunWithCountdown(true)}
               className="w-full rounded-xl border border-zinc-700 bg-zinc-800/60 py-4 text-base font-semibold text-zinc-100 hover:border-zinc-500 transition"
             >
               Start with Warm-up
@@ -785,7 +1139,7 @@ export default function LiveRunClient({
           </div>
 
           <p className="text-xs text-zinc-500">
-            Tip: On mobile web, use Pocket Mode (keeps the screen awake on pure black). For true screen-off pocket GPS, the upcoming Android APK plugs straight into this screen.
+            Audio cues speak &quot;3, 2, 1, Run!&quot;, mile splits (&quot;1 mile in 9 minutes 20 seconds&quot;), ahead/behind goal pace, and celebrate when you cross your target distance.
           </p>
         </div>
       </div>
@@ -1040,6 +1394,18 @@ export default function LiveRunClient({
         </span>
       </div>
 
+      {goalReached && (
+        <div className="rounded-xl border border-emerald-600 bg-emerald-950/50 px-4 py-3 text-sm font-bold text-emerald-200">
+          🏁 Goal Reached! {sessionGoalLabel || 'Target distance'} completed.
+        </div>
+      )}
+
+      {lastCueText && (
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs text-zinc-300">
+          🔊 &ldquo;{lastCueText}&rdquo;
+        </div>
+      )}
+
       {gpsError && (
         <div className="rounded-md border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
           {gpsError}
@@ -1051,6 +1417,11 @@ export default function LiveRunClient({
         <div>
           <p className="text-xs uppercase tracking-wider text-zinc-500">
             {telemetry.hasWorkSeg ? 'Working Distance' : 'Warm-up Distance'}
+            {sessionGoalDistM > 0 && (
+              <span className="ml-2 text-emerald-400">
+                / {metersToMiles(sessionGoalDistM).toFixed(2)} mi goal
+              </span>
+            )}
           </p>
           <p className="mt-1 text-6xl font-black tabular-nums text-white">
             {metersToMiles(telemetry.workDistM).toFixed(2)}

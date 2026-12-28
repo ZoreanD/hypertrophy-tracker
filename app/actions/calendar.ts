@@ -107,3 +107,67 @@ export async function moveScheduledWorkout(scheduledWorkoutId: string, newDate: 
     return { success: false };
   }
 }
+
+export async function assignCardioRoutineToDay(cardioRoutineId: string, date: string) {
+  try {
+    const profile = await getProfile();
+    if (!profile) return { success: false, error: 'Not authenticated' };
+
+    const routine = await prisma.cardioRoutine.findUnique({
+      where: { id: cardioRoutineId },
+      select: { profileId: true },
+    });
+    if (!routine || routine.profileId !== profile.id) {
+      return { success: false, error: 'Routine not found' };
+    }
+
+    await prisma.scheduledCardio.upsert({
+      where: {
+        profileId_date_cardioRoutineId: {
+          profileId: profile.id,
+          date: new Date(date),
+          cardioRoutineId,
+        },
+      },
+      update: {},
+      create: {
+        profileId: profile.id,
+        cardioRoutineId,
+        date: new Date(date),
+      },
+    });
+
+    revalidatePath('/calendar');
+    revalidatePath('/dashboard');
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to assign cardio routine:', error);
+    return { success: false };
+  }
+}
+
+export async function removeCardioRoutineFromDay(scheduledCardioId: string) {
+  try {
+    const profile = await getProfile();
+    if (!profile) return { success: false, error: 'Not authenticated' };
+
+    const existing = await prisma.scheduledCardio.findUnique({
+      where: { id: scheduledCardioId },
+      select: { profileId: true },
+    });
+    if (!existing || existing.profileId !== profile.id) {
+      return { success: false, error: 'Scheduled cardio not found' };
+    }
+
+    await prisma.scheduledCardio.delete({
+      where: { id: scheduledCardioId },
+    });
+
+    revalidatePath('/calendar');
+    revalidatePath('/dashboard');
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to remove scheduled cardio:', error);
+    return { success: false };
+  }
+}

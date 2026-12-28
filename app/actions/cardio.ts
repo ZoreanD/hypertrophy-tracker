@@ -402,6 +402,7 @@ export async function saveLiveRunActivity(input: {
   trimRouteEndsMeters?: number;
   omitRoute?: boolean;
   encryptedRoute?: EncryptedRouteEnvelope | null;
+  cardioRoutineId?: string | null;
 }) {
   try {
     const profile = await getProfile();
@@ -449,6 +450,15 @@ export async function saveLiveRunActivity(input: {
     const date = anchorCalendarDayUtc(analyzed.startedAt, timeZone);
     const externalId = `live-${analyzed.startedAt.toISOString()}`;
 
+    let validRoutineId: string | null = null;
+    if (input.cardioRoutineId) {
+      const r = await prisma.cardioRoutine.findUnique({
+        where: { id: input.cardioRoutineId },
+        select: { profileId: true },
+      });
+      if (r && r.profileId === profile.id) validRoutineId = input.cardioRoutineId;
+    }
+
     const activity = await prisma.cardioActivity.upsert({
       where: {
         profileId_externalId: {
@@ -481,6 +491,7 @@ export async function saveLiveRunActivity(input: {
         splitsJson: analyzed.splits as unknown as Prisma.InputJsonValue,
         segmentsJson: analyzed.segments as unknown as Prisma.InputJsonValue,
         routeJson: routeValue,
+        cardioRoutineId: validRoutineId,
         source: 'live_tracker',
       },
       create: {
@@ -510,6 +521,7 @@ export async function saveLiveRunActivity(input: {
         splitsJson: analyzed.splits as unknown as Prisma.InputJsonValue,
         segmentsJson: analyzed.segments as unknown as Prisma.InputJsonValue,
         routeJson: routeValue,
+        cardioRoutineId: validRoutineId,
         source: 'live_tracker',
       },
     });

@@ -21,6 +21,12 @@ import TimezoneSync from '../components/TimezoneSync';
 import WhatsNew from '../components/WhatsNew';
 import WrappedPrompt from '../components/WrappedPrompt';
 import { activeWrappedYear } from '../../lib/wrapped';
+import {
+  computeCompensatedCardioAllowance,
+  checkLegDayInterference,
+  assessRaceTaper,
+} from '../../lib/concurrentTraining';
+import { computeSingleRunCap30d, formatHMS, metersToMiles } from '../../lib/runningMath';
 
 export const dynamic = 'force-dynamic';
 
@@ -249,6 +255,49 @@ const todayWorkouts = await prisma.workout.findMany({
   select: { id: true, routineId: true, durationMins: true, focus: true },
 });
 
+const thirtyDaysAgoDash = new Date(Date.now() - 30 * 86400000);
+const fourteenDaysAgoDash = new Date(Date.now() - 14 * 86400000);
+const sevenDaysAgoDash = new Date(Date.now() - 7 * 86400000);
+const [last30Cardio, activeCardioGoal, todayScheduledCardio] = await Promise.all([
+  prisma.cardioActivity.findMany({
+    where: { profileId: profile.id, startedAt: { gte: thirtyDaysAgoDash } },
+    orderBy: { startedAt: 'desc' },
+  }),
+  prisma.cardioGoal.findFirst({
+    where: { profileId: profile.id, isActive: true },
+    orderBy: { createdAt: 'desc' },
+  }),
+  prisma.scheduledCardio.findMany({
+    where: {
+      profileId: profile.id,
+      date: { gte: todayStartUTC, lte: todayEndUTC },
+    },
+    include: { cardioRoutine: true },
+    orderBy: { date: 'asc' },
+  }),
+]);
+
+const last14Cardio = last30Cardio.filter((c) => c.startedAt >= fourteenDaysAgoDash);
+const last7Cardio = last30Cardio.filter((c) => c.startedAt >= sevenDaysAgoDash);
+const last30RunsOnly = last30Cardio.filter((c) => c.sportType.toUpperCase().includes('RUN'));
+const cardioAllowance = computeCompensatedCardioAllowance(last14Cardio);
+const cardioTdeeAdd = profile.includeCardioInTdee ? cardioAllowance.compensatedDailyKcal : 0;
+const effectiveTdee = currentMetric?.calculatedTdee
+  ? currentMetric.calculatedTdee + cardioTdeeAdd
+  : null;
+const effectiveTargetCalories = currentMetric?.targetCalories
+  ? currentMetric.targetCalories + cardioTdeeAdd
+  : null;
+const weekCardioMiles = Math.round(
+  last7Cardio.reduce((sum, c) => sum + metersToMiles(c.distanceMeters), 0) * 10,
+) / 10;
+const cap30dDash = computeSingleRunCap30d(last30RunsOnly.map((r) => r.distanceMeters ?? 0));
+const taperDash = assessRaceTaper(activeCardioGoal?.targetDate ?? null);
+
+const legDayWarnings = todayScheduled
+  .map((s) => checkLegDayInterference(last30Cardio, s.routine.focus ?? ''))
+  .filter((w): w is NonNullable<typeof w> => w !== null);
+
 // In-progress ad-hoc workouts (no routine) — these aren't covered by the
 // scheduled "Today" cards, so surface them here so they're resumable. Scheduled
 // routine workouts already show their in-progress state in TodayWorkoutCard.
@@ -332,9 +381,21 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
         )}
 
         {/* Today's Sessions */}
-      {todayScheduled.length > 0 && (
-        <section>
-          <h2 className="mb-3 text-xl font-semibold text-zinc-200">Today</h2>
+      {(todayScheduled.length > 0 || todayScheduledCardio.length > 0) && (
+        <section className="space-y-3">
+          <h2 className="text-xl font-semibold text-zinc-200">Today</h2>
+          {legDayWarnings.map((w, idx) => (
+            <div
+              key={idx}
+              className={`rounded-lg border px-4 py-2.5 text-xs ${
+                w.severity === 'warn'
+                  ? 'border-amber-700 bg-amber-950/30 text-amber-200'
+                  : 'border-sky-800 bg-sky-950/25 text-sky-200'
+              }`}
+            >
+              {w.severity === 'warn' ? '⚠️ ' : 'ℹ️ '}{w.message}
+            </div>
+          ))}
           <div className="space-y-2">
             {todayScheduled.map((s) => {
               // Prefer completed workout over in-progress; most recent if multiple in-progress
@@ -355,6 +416,23 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
                 />
               );
             })}
+            {todayScheduledCardio.map((sc) => (
+              <div
+                key={sc.id}
+                className="flex items-center justify-between rounded-xl border border-rose-800/60 bg-rose-950/15 px-4 py-3"
+              >
+                <div>
+                  <p className="font-semibold text-white">🏃 {sc.cardioRoutine.name}</p>
+                  <p className="text-xs text-rose-300/80">{sc.cardioRoutine.intensityZone} · Scheduled Cardio</p>
+                </div>
+                <Link
+                  href={`/cardio/live?routineId=${sc.cardioRoutineId}`}
+                  className="rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+                >
+                  Start Run →
+                </Link>
+              </div>
+            ))}
           </div>
         </section>
       )}
@@ -366,9 +444,12 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
               <span className="cursor-help text-xs text-zinc-600" title="Daily calorie target based on your TDEE and goal. CUT = TDEE - 300-500kcal, BULK = TDEE + 275kcal, MAINTAIN = TDEE.">?</span>
             </div>
             <p className="mt-2 text-4xl font-bold text-white">
-              {currentMetric?.targetCalories || '---'}
+              {effectiveTargetCalories || '---'}
               <span className="ml-1 text-lg font-normal text-zinc-500">kcal</span>
             </p>
+            {cardioTdeeAdd > 0 && (
+              <p className="mt-1 text-xs text-emerald-400">+{cardioTdeeAdd} kcal cardio (72% comp)</p>
+            )}
           </div>
           <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
             <div className="flex items-center justify-between">
@@ -383,12 +464,15 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
           <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium text-zinc-400">Calculated TDEE</p>
-              <span className="cursor-help text-xs text-zinc-600" title="Total Daily Energy Expenditure — calories burned per day at your activity level. Calculated using Mifflin-St Jeor BMR × activity multiplier.">?</span>
+              <span className="cursor-help text-xs text-zinc-600" title="Total Daily Energy Expenditure — Mifflin-St Jeor BMR × lifting multiplier + optional 0.72 × 14-day net cardio burn.">?</span>
             </div>
             <p className="mt-2 text-4xl font-bold text-zinc-300">
-              {currentMetric?.calculatedTdee || '---'}
+              {effectiveTdee || '---'}
               <span className="ml-1 text-lg font-normal text-zinc-500">kcal</span>
             </p>
+            {cardioTdeeAdd > 0 && (
+              <p className="mt-1 text-xs text-emerald-400">+{cardioTdeeAdd} kcal cardio (72% comp)</p>
+            )}
           </div>
           <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
             <div className="flex items-center justify-between">
@@ -405,11 +489,48 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
               {mesocycleWeek <= 2 ? 'Accumulation — start conservative'
                 : mesocycleWeek <= 4 ? 'Intensification — push hard'
                 : mesocycleWeek === 5 ? 'Peak — near MRV'
-                : mesocycleWeek === 6 ? 'Deload week'
+                : mesocycleWeek === 6 ? 'Deload week · cut cardio 30–40%, Zone 2 only'
                 : 'Overdue for a new mesocycle'}
             </p>
           </div>
         </section>
+
+        {(activeCardioGoal || last30Cardio.length > 0) && (
+          <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-rose-400">
+                Concurrent Cardio
+              </p>
+              <p className="text-lg font-bold text-white">
+                {weekCardioMiles.toFixed(1)} mi this week
+                {activeCardioGoal?.targetWeeklyMiles ? ` / ${activeCardioGoal.targetWeeklyMiles} mi goal` : ''}
+                {cap30dDash.safeCapMeters != null && (
+                  <span className="ml-2 text-xs font-normal text-zinc-400">
+                    · Safe 30d cap: {metersToMiles(cap30dDash.safeCapMeters).toFixed(2)} mi
+                  </span>
+                )}
+              </p>
+              {activeCardioGoal && (
+                <p className="text-xs text-zinc-400">
+                  Goal: {activeCardioGoal.title}
+                  {activeCardioGoal.targetDistanceM ? ` (${metersToMiles(activeCardioGoal.targetDistanceM).toFixed(2)} mi` : ''}
+                  {activeCardioGoal.targetDurationSecs ? ` in ${formatHMS(activeCardioGoal.targetDurationSecs)})` : activeCardioGoal.targetDistanceM ? ')' : ''}
+                </p>
+              )}
+              {taperDash.inTaperWindow && (
+                <p className="text-xs text-amber-300">
+                  ⏳ Taper window ({taperDash.daysUntilRace}d to goal): cut volume {taperDash.volumeCutPct}, keep intensity sharp.
+                </p>
+              )}
+            </div>
+            <Link
+              href="/cardio"
+              className="rounded-md border border-rose-700 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-950/40"
+            >
+              Open Cardio Hub →
+            </Link>
+          </section>
+        )}
 
         <section>
           <h2 className="mb-4 text-xl font-semibold text-zinc-200">Weekly Volume</h2>

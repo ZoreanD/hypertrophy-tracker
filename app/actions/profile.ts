@@ -185,6 +185,7 @@ export async function updateProfile(data: {
   weeklyGoalRate: number | string;
   targetWeightLbs?: number | string;
   weekStartDay?: number;
+  includeCardioInTdee?: boolean;
 }) {
   try {
     const cookieStore = await cookies();
@@ -222,6 +223,7 @@ export async function updateProfile(data: {
         weeklyGoalRate: numericWeeklyRate,
         targetWeightLbs: data.targetWeightLbs ? Number(data.targetWeightLbs) : null,
         weekStartDay: data.weekStartDay ?? undefined,
+        includeCardioInTdee: data.includeCardioInTdee ?? undefined,
       },
     });
 

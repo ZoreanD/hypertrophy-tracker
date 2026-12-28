@@ -163,3 +163,29 @@ export function checkLegDayInterference(
 
   return null;
 }
+
+export type RaceTaperAssessment =
+  | { inTaperWindow: false; daysUntilRace: number | null }
+  | { inTaperWindow: true; daysUntilRace: number; volumeCutPct: string; guidance: string };
+
+/**
+ * Bosquet et al. (2007, MSSE): 2-week exponential taper cuts running volume 41–60%
+ * while maintaining intensity & frequency to peak fresh without detraining.
+ */
+export function assessRaceTaper(
+  targetDate: Date | null | undefined,
+  now: Date = new Date(),
+): RaceTaperAssessment {
+  if (!targetDate) return { inTaperWindow: false, daysUntilRace: null };
+  const diffDays = Math.ceil((targetDate.getTime() - now.getTime()) / 86400000);
+  if (diffDays < 0 || diffDays > 14) {
+    return { inTaperWindow: false, daysUntilRace: diffDays };
+  }
+  return {
+    inTaperWindow: true,
+    daysUntilRace: diffDays,
+    volumeCutPct: diffDays <= 7 ? '50–60%' : '40–50%',
+    guidance:
+      'Bosquet 2-week race taper: cut running volume 41–60% exponentially while keeping intensity & frequency sharp, and trim heavy leg lifting sets in race week.',
+  };
+}

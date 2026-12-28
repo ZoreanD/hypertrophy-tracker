@@ -3,7 +3,13 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { assignRoutineToDay, removeRoutineFromDay, moveScheduledWorkout } from '../actions/calendar';
+import {
+  assignRoutineToDay,
+  removeRoutineFromDay,
+  moveScheduledWorkout,
+  assignCardioRoutineToDay,
+  removeCardioRoutineFromDay,
+} from '../actions/calendar';
 import { startWorkout } from '../actions/workout-session';
 import { deleteCardioActivity } from '../actions/health-connect';
 import {
@@ -39,6 +45,20 @@ type CardioItem = {
   distanceMeters: number | null;
   activeCalories: number | null;
   avgHeartRate: number | null;
+};
+
+type ScheduledCardioItem = {
+  id: string;
+  date: string;
+  cardioRoutineId: string;
+  routineName: string;
+  intensityZone: string;
+};
+
+type CardioRoutineOption = {
+  id: string;
+  name: string;
+  intensityZone: string;
 };
 
 type Routine = {
@@ -81,6 +101,8 @@ export default function CalendarView({
   scheduled = [],
   unscheduledCompleted = [],
   cardioActivities = [],
+  scheduledCardio = [],
+  cardioRoutines = [],
   routines = [],
 }: {
   year: number;
@@ -88,11 +110,14 @@ export default function CalendarView({
   scheduled: ScheduledItem[];
   unscheduledCompleted?: CompletedWorkoutItem[];
   cardioActivities?: CardioItem[];
+  scheduledCardio?: ScheduledCardioItem[];
+  cardioRoutines?: CardioRoutineOption[];
   routines: Routine[];
 }) {
   const router = useRouter();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedRoutineId, setSelectedRoutineId] = useState<string>('');
+  const [selectedCardioRoutineId, setSelectedCardioRoutineId] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [movingItem, setMovingItem] = useState<ScheduledItem | null>(null);
 
@@ -128,6 +153,13 @@ export default function CalendarView({
     cardioByDate[dateKey].push(c);
   });
 
+  const scheduledCardioByDate: Record<string, ScheduledCardioItem[]> = {};
+  scheduledCardio.forEach((sc) => {
+    const dateKey = sc.date.split('T')[0];
+    if (!scheduledCardioByDate[dateKey]) scheduledCardioByDate[dateKey] = [];
+    scheduledCardioByDate[dateKey].push(sc);
+  });
+
   function getDateString(day: number) {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
@@ -153,6 +185,7 @@ export default function CalendarView({
   function handleDayClick(dateStr: string) {
     setSelectedDate(dateStr === selectedDate ? null : dateStr);
     setSelectedRoutineId(routines[0]?.id ?? '');
+    setSelectedCardioRoutineId(cardioRoutines[0]?.id ?? '');
     setMovingItem(null);
   }
 
@@ -195,9 +228,25 @@ export default function CalendarView({
     router.refresh();
   }
 
+  async function handleAssignCardio() {
+    if (!selectedDate || !selectedCardioRoutineId) return;
+    setIsLoading(true);
+    await assignCardioRoutineToDay(selectedCardioRoutineId, selectedDate);
+    setIsLoading(false);
+    router.refresh();
+  }
+
+  async function handleRemoveScheduledCardio(id: string) {
+    setIsLoading(true);
+    await removeCardioRoutineFromDay(id);
+    setIsLoading(false);
+    router.refresh();
+  }
+
   const selectedItems = selectedDate ? (scheduledByDate[selectedDate] ?? []) : [];
   const selectedUnscheduled = selectedDate ? (unscheduledByDate[selectedDate] ?? []) : [];
   const selectedCardio = selectedDate ? (cardioByDate[selectedDate] ?? []) : [];
+  const selectedScheduledCardio = selectedDate ? (scheduledCardioByDate[selectedDate] ?? []) : [];
 
   return (
     <div className="space-y-6">
@@ -255,6 +304,7 @@ export default function CalendarView({
           const items = scheduledByDate[dateStr] ?? [];
           const adHocItems = unscheduledByDate[dateStr] ?? [];
           const cardioItems = cardioByDate[dateStr] ?? [];
+          const schedCardioItems = scheduledCardioByDate[dateStr] ?? [];
           const isToday = dateStr === today;
           const isSelected = dateStr === selectedDate;
           // `green` is intentionally un-themed, so completed days read green in
@@ -265,6 +315,11 @@ export default function CalendarView({
               key: item.id,
               label: item.routineFocus || item.routineName,
               focus: item.routineFocus,
+            })),
+            ...schedCardioItems.map((sc) => ({
+              key: `sc-${sc.id}`,
+              label: `📅 🏃 ${sc.routineName}`,
+              focus: 'Cardio',
             })),
             ...adHocItems.map((w) => ({
               key: w.id,
@@ -483,6 +538,66 @@ export default function CalendarView({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Scheduled cardio routines */}
+          {selectedScheduledCardio.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-500">Scheduled Cardio</p>
+              {selectedScheduledCardio.map((sc) => (
+                <div
+                  key={sc.id}
+                  className="flex items-center justify-between rounded-lg border border-rose-800/60 bg-rose-950/15 p-3"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-white">🏃 {sc.routineName}</p>
+                    <p className="text-xs text-rose-300/80">{sc.intensityZone}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Link
+                      href={`/cardio/live?routineId=${sc.cardioRoutineId}`}
+                      className="rounded-md bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-500"
+                    >
+                      Start Run
+                    </Link>
+                    <button
+                      onClick={() => handleRemoveScheduledCardio(sc.id)}
+                      disabled={isLoading}
+                      className="text-xs text-zinc-500 hover:text-red-400 disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Assign a cardio routine */}
+          {cardioRoutines.length > 0 && (
+            <div className="space-y-2 border-t border-zinc-800 pt-3">
+              <p className="text-xs text-zinc-500">Assign a cardio routine</p>
+              <div className="flex gap-2">
+                <select
+                  value={selectedCardioRoutineId}
+                  onChange={(e) => setSelectedCardioRoutineId(e.target.value)}
+                  className="flex-1 rounded-md border border-zinc-700 bg-zinc-950 p-2 text-sm text-white focus:border-rose-500 focus:outline-none"
+                >
+                  {cardioRoutines.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} — {r.intensityZone}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={handleAssignCardio}
+                  disabled={isLoading}
+                  className="rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                >
+                  Add
+                </button>
+              </div>
             </div>
           )}
 

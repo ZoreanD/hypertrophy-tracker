@@ -90,6 +90,7 @@ export default async function SettingsPage() {
             goal: profile.currentGoal,
             weeklyGoalRate: String(profile.weeklyGoalRate),
             weekStartDay: String(profile.weekStartDay ?? 0),
+            includeCardioInTdee: profile.includeCardioInTdee,
           }}
         />
       </div>

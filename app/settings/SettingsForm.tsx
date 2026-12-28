@@ -45,6 +45,7 @@ export default function SettingsForm({
     goal: string;
     weeklyGoalRate: string;
     weekStartDay: string;
+    includeCardioInTdee: boolean;
   };
 }) {
   const router = useRouter();
@@ -52,6 +53,7 @@ export default function SettingsForm({
   const [saved, setSaved] = useState(false);
   const [weeksToGoal, setWeeksToGoal] = useState<number | null>(null);
   const [form, setForm] = useState(initialValues);
+  const [includeCardioInTdee, setIncludeCardioInTdee] = useState(initialValues.includeCardioInTdee);
 
 const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
 const [pwStatus, setPwStatus] = useState<{ error?: string; success?: boolean } | null>(null);
@@ -92,6 +94,7 @@ const handlePasswordChange = async (e: React.FormEvent) => {
       weeklyGoalRate: parseFloat(form.weeklyGoalRate),
       targetWeightLbs: form.targetWeightLbs ? parseFloat(form.targetWeightLbs) : undefined,
       weekStartDay: parseInt(form.weekStartDay),
+      includeCardioInTdee,
     });
 
     if (result.success) {
@@ -197,6 +200,25 @@ const handlePasswordChange = async (e: React.FormEvent) => {
           </p>
         </div>
       )}
+
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5">
+        <label className="flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeCardioInTdee}
+            onChange={(e) => { setIncludeCardioInTdee(e.target.checked); setSaved(false); }}
+            className="mt-0.5 accent-emerald-500"
+          />
+          <span>
+            <span className="block text-sm font-medium text-zinc-200">
+              Include compensated cardio calories in TDEE
+            </span>
+            <span className="block text-xs text-zinc-500 mt-0.5">
+              Adds 0.72 × your 14-day average daily net cardio burn to Dashboard TDEE &amp; calorie targets (accounts for ~28% exercise energy compensation — Pontzer 2016 / Careau 2021).
+            </span>
+          </span>
+        </label>
+      </div>
 
       <div className="flex items-center gap-4">
         <button type="submit" disabled={isSubmitting}
