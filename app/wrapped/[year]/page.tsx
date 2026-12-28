@@ -91,7 +91,18 @@ export default async function WrappedPage({
     })),
   }));
 
-  const data = buildWrapped(workouts, year);
+  const cardioRows = await prisma.cardioActivity.findMany({
+    where: {
+      profileId: profile.id,
+      date: {
+        gte: new Date(`${year - 1}-12-30T00:00:00.000Z`),
+        lte: new Date(`${year + 1}-01-02T23:59:59.999Z`),
+      },
+    },
+    select: { date: true, sportType: true, durationSecs: true, distanceMeters: true },
+  });
+
+  const data = buildWrapped(workouts, year, cardioRows);
   // Past years stay viewable by direct link; only the in-window year auto-opens
   // from the dashboard.
   const isLive = activeWrappedYear(todayInZone(timeZone)) === year;

@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.23';
+export const CHANGELOG_VERSION = '2026.12.28';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-28',
+    title: 'Strava & Health Connect cardio sync',
+    body: 'Connect HC Webhook on Android/Pixel (Settings → Strava / Health Connect Sync) to automatically sync your runs and cardio from Strava via Health Connect into your Training Calendar, History, and Year in Review.',
+    tag: 'new',
+  },
   {
     date: '2026-12-23',
     title: 'Quiet deload sessions & clean post-deload history',

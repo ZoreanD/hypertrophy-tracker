@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import SettingsForm from './SettingsForm';
 import ThemeSwitcher from './ThemeSwitcher';
+import HealthConnectCard from './HealthConnectCard';
 import { WhatsNewButton } from '../components/WhatsNew';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,10 @@ export default async function SettingsPage() {
     ? Math.round(latestMetric.weightKg * 2.20462 * 10) / 10
     : 180;
 
+  const cardioCount = await prisma.cardioActivity.count({
+    where: { profileId: profile.id },
+  });
+
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100 md:p-12">
       <div className="mx-auto max-w-xl space-y-8">
@@ -52,6 +57,13 @@ export default async function SettingsPage() {
           </Link>
         </header>
         <ThemeSwitcher />
+
+        <HealthConnectCard
+          initialToken={profile.healthWebhookToken ?? null}
+          lastSyncAt={profile.lastHealthSyncAt ? profile.lastHealthSyncAt.toISOString() : null}
+          lastSyncSummary={profile.lastHealthSyncSummary ?? null}
+          syncedCount={cardioCount}
+        />
 
         <section className="space-y-2">
           <WhatsNewButton />

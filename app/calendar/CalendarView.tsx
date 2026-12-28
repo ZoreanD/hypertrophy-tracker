@@ -4,6 +4,13 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { assignRoutineToDay, removeRoutineFromDay, moveScheduledWorkout } from '../actions/calendar';
 import { startWorkout } from '../actions/workout-session';
+import { deleteCardioActivity } from '../actions/health-connect';
+import {
+  formatSportLabel,
+  formatMiles,
+  formatPacePerMile,
+  formatCardioDuration,
+} from '../../lib/healthConnect';
 
 type ScheduledItem = {
   id: string;
@@ -20,6 +27,17 @@ type CompletedWorkoutItem = {
   focus: string;
   durationMins: number;
   isAdHoc: boolean;
+};
+
+type CardioItem = {
+  id: string;
+  date: string;
+  sportType: string;
+  title: string | null;
+  durationSecs: number;
+  distanceMeters: number | null;
+  activeCalories: number | null;
+  avgHeartRate: number | null;
 };
 
 type Routine = {
@@ -61,12 +79,14 @@ export default function CalendarView({
   month,
   scheduled = [],
   unscheduledCompleted = [],
+  cardioActivities = [],
   routines = [],
 }: {
   year: number;
   month: number;
   scheduled: ScheduledItem[];
   unscheduledCompleted?: CompletedWorkoutItem[];
+  cardioActivities?: CardioItem[];
   routines: Routine[];
 }) {
   const router = useRouter();
@@ -98,6 +118,13 @@ export default function CalendarView({
     const dateKey = w.date.split('T')[0];
     if (!unscheduledByDate[dateKey]) unscheduledByDate[dateKey] = [];
     unscheduledByDate[dateKey].push(w);
+  });
+
+  const cardioByDate: Record<string, CardioItem[]> = {};
+  cardioActivities.forEach((c) => {
+    const dateKey = c.date.split('T')[0];
+    if (!cardioByDate[dateKey]) cardioByDate[dateKey] = [];
+    cardioByDate[dateKey].push(c);
   });
 
   function getDateString(day: number) {
@@ -160,8 +187,16 @@ export default function CalendarView({
     router.refresh();
   }
 
+  async function handleRemoveCardio(activityId: string) {
+    setIsLoading(true);
+    await deleteCardioActivity(activityId);
+    setIsLoading(false);
+    router.refresh();
+  }
+
   const selectedItems = selectedDate ? (scheduledByDate[selectedDate] ?? []) : [];
   const selectedUnscheduled = selectedDate ? (unscheduledByDate[selectedDate] ?? []) : [];
+  const selectedCardio = selectedDate ? (cardioByDate[selectedDate] ?? []) : [];
 
   return (
     <div className="space-y-6">
@@ -218,11 +253,12 @@ export default function CalendarView({
           const dateStr = getDateString(day);
           const items = scheduledByDate[dateStr] ?? [];
           const adHocItems = unscheduledByDate[dateStr] ?? [];
+          const cardioItems = cardioByDate[dateStr] ?? [];
           const isToday = dateStr === today;
           const isSelected = dateStr === selectedDate;
           // `green` is intentionally un-themed, so completed days read green in
           // every theme (the accent emerald turns gold in the ffxiv themes).
-          const hasCompleted = items.some((it) => it.completedWorkoutId) || adHocItems.length > 0;
+          const hasCompleted = items.some((it) => it.completedWorkoutId) || adHocItems.length > 0 || cardioItems.length > 0;
           const allChips = [
             ...items.map((item) => ({
               key: item.id,
@@ -234,6 +270,16 @@ export default function CalendarView({
               label: w.focus || (w.isAdHoc ? 'Ad-hoc' : 'Workout'),
               focus: w.focus,
             })),
+            ...cardioItems.map((c) => {
+              const mi = c.distanceMeters && c.distanceMeters > 0
+                ? `${(c.distanceMeters / 1609.344).toFixed(1)} mi`
+                : formatSportLabel(c.sportType);
+              return {
+                key: c.id,
+                label: `🏃 ${mi}`,
+                focus: 'Cardio',
+              };
+            }),
           ];
 
           return (
@@ -390,6 +436,44 @@ export default function CalendarView({
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Synced cardio activities (Strava / Health Connect) */}
+          {selectedCardio.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-500">Cardio</p>
+              {selectedCardio.map((c) => {
+                const miles = formatMiles(c.distanceMeters);
+                const pace = formatPacePerMile(c.distanceMeters, c.durationSecs);
+                const parts = [
+                  miles,
+                  pace,
+                  formatCardioDuration(c.durationSecs),
+                  c.avgHeartRate ? `${c.avgHeartRate} bpm` : null,
+                  c.activeCalories ? `${Math.round(c.activeCalories)} kcal` : null,
+                ].filter(Boolean);
+                return (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between rounded-lg border border-rose-800/60 bg-rose-950/20 p-3"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-white">
+                        🏃 {c.title ?? formatSportLabel(c.sportType)}
+                      </p>
+                      <p className="text-xs text-rose-300/80">{parts.join(' · ')}</p>
+                    </div>
+                    <button
+                      onClick={() => handleRemoveCardio(c.id)}
+                      disabled={isLoading}
+                      className="text-xs text-zinc-500 hover:text-red-400 disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 

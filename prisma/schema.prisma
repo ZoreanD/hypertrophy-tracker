@@ -51,6 +51,11 @@ model Profile {
   layoffNudgeDays Int?
   layoffNudgeAt   DateTime?
 
+  // Health Connect Webhook (Pixel / Strava -> Health Connect -> HC Webhook)
+  healthWebhookToken    String?   @unique
+  lastHealthSyncAt      DateTime?
+  lastHealthSyncSummary String?
+
   user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   bodyMetrics       BodyMetric[]
   workouts          Workout[]
@@ -59,6 +64,7 @@ model Profile {
   pushSubscriptions PushSubscription[]
   suggestions       Suggestion[]
   suggestionVotes   SuggestionVote[]
+  cardioActivities  CardioActivity[]
 
   // Social graph (Strava-style, one-way, open)
   following            Follow[]              @relation("Following")  // rows where I am the follower
@@ -438,4 +444,31 @@ model SuggestionVote {
 
   @@unique([suggestionId, profileId])
   @@index([suggestionId])
+}
+
+// Synced cardio sessions (e.g. Strava -> Health Connect -> HC Webhook).
+// Kept separate from lifting Workout/Set rows so runs never skew e1RM, tonnage,
+// or muscle-group volume.
+model CardioActivity {
+  id             String    @id @default(uuid())
+  profileId      String
+  externalId     String
+  sportType      String
+  title          String?
+  date           DateTime
+  startedAt      DateTime
+  endedAt        DateTime?
+  durationSecs   Int
+  distanceMeters Float?
+  activeCalories Float?
+  avgHeartRate   Int?
+  maxHeartRate   Int?
+  source         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, externalId])
+  @@index([profileId, date])
 }

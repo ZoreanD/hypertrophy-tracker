@@ -91,6 +91,28 @@ export default function WrappedStory({
         </div>
       ),
     },
+    ...(data.cardioSessions > 0 ? [{
+      key: 'cardio',
+      render: () => (
+        <div className="space-y-3 text-center">
+          <p className="text-zinc-400">On top of the iron</p>
+          {data.totalCardioMiles > 0 ? (
+            <>
+              <Big value={Math.round(data.totalCardioMiles)} suffix=" mi" />
+              <p className="text-xl text-rose-300">covered in cardio</p>
+            </>
+          ) : (
+            <>
+              <Big value={data.cardioSessions} />
+              <p className="text-xl text-rose-300">cardio sessions</p>
+            </>
+          )}
+          <p className="pt-4 text-sm text-zinc-500">
+            {data.cardioSessions} session{data.cardioSessions !== 1 ? 's' : ''} · {fmt(data.totalCardioMinutes)} minutes total
+          </p>
+        </div>
+      ),
+    }] : []),
     {
       key: 'muscle',
       render: () => (

@@ -101,6 +101,9 @@ export type WrappedData = {
   totalMinutes: number;
   activeDays: number;
   longestStreakDays: number;
+  cardioSessions: number;
+  totalCardioMiles: number;
+  totalCardioMinutes: number;
   topMuscleGroup: { key: string; label: string; sets: number } | null;
   muscleBreakdown: { key: string; label: string; sets: number }[];
   topExercises: { exerciseId: string; name: string; sets: number }[];
@@ -164,19 +167,38 @@ function deriveTitle(
   return { title: 'The Balanced', blurb: 'Push, pull, legs — you actually rotated properly.' };
 }
 
+export type WrappedCardio = {
+  date: Date;
+  sportType: string;
+  durationSecs: number;
+  distanceMeters: number | null;
+};
+
 export function buildWrapped(
   workouts: WrappedWorkout[],
   year: number,
+  cardioActivities: WrappedCardio[] = [],
 ): WrappedData {
   // Only completed sessions whose calendar day falls in the target year.
   const inYear = workouts.filter(
     (w) => w.durationMins > 0 && workoutDay(w.date).slice(0, 4) === String(year),
+  );
+  const cardioInYear = cardioActivities.filter(
+    (c) => workoutDay(c.date).slice(0, 4) === String(year),
+  );
+  const cardioSessions = cardioInYear.length;
+  const totalCardioMiles = Math.round(
+    (cardioInYear.reduce((sum, c) => sum + (c.distanceMeters ?? 0), 0) / 1609.344) * 10,
+  ) / 10;
+  const totalCardioMinutes = Math.round(
+    cardioInYear.reduce((sum, c) => sum + c.durationSecs, 0) / 60,
   );
 
   const empty: WrappedData = {
     year, hasData: false,
     totalWorkouts: 0, totalWorkingSets: 0, totalReps: 0, totalTonnageLbs: 0,
     totalMinutes: 0, activeDays: 0, longestStreakDays: 0,
+    cardioSessions: 0, totalCardioMiles: 0, totalCardioMinutes: 0,
     topMuscleGroup: null, muscleBreakdown: [], topExercises: [],
     progression: [], biggestGain: null,
     busiestWeekday: null, mainCharacterLift: null, busiestMonth: null,
@@ -305,6 +327,9 @@ export function buildWrapped(
     totalMinutes,
     activeDays: new Set(days).size,
     longestStreakDays: streak,
+    cardioSessions,
+    totalCardioMiles,
+    totalCardioMinutes,
     topMuscleGroup: muscleBreakdown[0] ?? null,
     muscleBreakdown: muscleBreakdown.slice(0, 6),
     topExercises,

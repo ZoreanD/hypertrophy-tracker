@@ -98,6 +98,14 @@ export default async function CalendarPage({
     orderBy: { createdAt: 'desc' },
   });
 
+  const cardioActivities = await prisma.cardioActivity.findMany({
+    where: {
+      profileId: profile.id,
+      date: { gte: start, lte: end },
+    },
+    orderBy: { startedAt: 'asc' },
+  });
+
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100 md:p-12">
       <div className="mx-auto max-w-5xl space-y-8">
@@ -118,6 +126,16 @@ export default async function CalendarPage({
           month={month}
           scheduled={scheduledItems}
           unscheduledCompleted={unscheduledCompleted}
+          cardioActivities={cardioActivities.map((c) => ({
+            id: c.id,
+            date: c.date.toISOString(),
+            sportType: c.sportType,
+            title: c.title,
+            durationSecs: c.durationSecs,
+            distanceMeters: c.distanceMeters,
+            activeCalories: c.activeCalories,
+            avgHeartRate: c.avgHeartRate,
+          }))}
           routines={routines.map((r) => ({
             id: r.id,
             name: r.name,
