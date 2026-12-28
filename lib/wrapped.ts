@@ -16,6 +16,8 @@
 // genuinely depends on the lifter's clock, and activeWrappedYear takes it.)
 
 import { groupOf, setCountWeight, VOLUME_LANDMARKS, INDIRECT_FRACTION } from './volume';
+import { METERS_PER_FOOT, METERS_PER_MILE, type RoutePoint } from './runningMath';
+import { extractBestEffortsFromRoute } from './runningProgression';
 
 /** The calendar day a stored workout date represents, as YYYY-MM-DD. */
 export function workoutDay(d: Date): string {
@@ -104,6 +106,10 @@ export type WrappedData = {
   cardioSessions: number;
   totalCardioMiles: number;
   totalCardioMinutes: number;
+  totalCardioElevationFt: number;
+  longestRunMiles: number | null;
+  fastestMileSecs: number | null;
+  favoriteCardioZone: string | null;
   topMuscleGroup: { key: string; label: string; sets: number } | null;
   muscleBreakdown: { key: string; label: string; sets: number }[];
   topExercises: { exerciseId: string; name: string; sets: number }[];
@@ -170,8 +176,14 @@ function deriveTitle(
 export type WrappedCardio = {
   date: Date;
   sportType: string;
+  title?: string | null;
   durationSecs: number;
+  movingSecs?: number | null;
   distanceMeters: number | null;
+  elevationGainM?: number | null;
+  avgPaceSecsPerMi?: number | null;
+  intensityZone?: string | null;
+  routeJson?: unknown;
 };
 
 export function buildWrapped(
@@ -188,23 +200,69 @@ export function buildWrapped(
   );
   const cardioSessions = cardioInYear.length;
   const totalCardioMiles = Math.round(
-    (cardioInYear.reduce((sum, c) => sum + (c.distanceMeters ?? 0), 0) / 1609.344) * 10,
+    (cardioInYear.reduce((sum, c) => sum + (c.distanceMeters ?? 0), 0) / METERS_PER_MILE) * 10,
   ) / 10;
   const totalCardioMinutes = Math.round(
-    cardioInYear.reduce((sum, c) => sum + c.durationSecs, 0) / 60,
+    cardioInYear.reduce((sum, c) => sum + (c.movingSecs ?? c.durationSecs), 0) / 60,
   );
+  const totalCardioElevationFt = Math.round(
+    cardioInYear.reduce((sum, c) => sum + (c.elevationGainM ?? 0), 0) / METERS_PER_FOOT,
+  );
+
+  let longestRunMeters = 0;
+  let fastestMileSecs: number | null = null;
+  const zoneCounts: Record<string, number> = {};
+
+  for (const c of cardioInYear) {
+    const isRun = c.sportType.toUpperCase().includes('RUN');
+    if (isRun && (c.distanceMeters ?? 0) > longestRunMeters) {
+      longestRunMeters = c.distanceMeters!;
+    }
+    if (c.intensityZone) {
+      const z = c.intensityZone.toUpperCase();
+      zoneCounts[z] = (zoneCounts[z] ?? 0) + 1;
+    }
+    if (isRun) {
+      const route = Array.isArray(c.routeJson) ? (c.routeJson as RoutePoint[]) : [];
+      const fallbackSecs = c.movingSecs ?? c.durationSecs;
+      const efforts = extractBestEffortsFromRoute(route, c.distanceMeters, fallbackSecs);
+      const mileEff = efforts.find((e) => e.key === '1mi');
+      let candidate = mileEff?.timeSecs ?? null;
+      if (
+        candidate == null &&
+        c.distanceMeters != null &&
+        c.distanceMeters >= METERS_PER_MILE &&
+        c.avgPaceSecsPerMi != null &&
+        c.avgPaceSecsPerMi >= 180
+      ) {
+        candidate = Math.round(c.avgPaceSecsPerMi);
+      }
+      if (candidate != null && (fastestMileSecs == null || candidate < fastestMileSecs)) {
+        fastestMileSecs = candidate;
+      }
+    }
+  }
+
+  const longestRunMiles = longestRunMeters > 0
+    ? Math.round((longestRunMeters / METERS_PER_MILE) * 100) / 100
+    : null;
+  const topZone = Object.entries(zoneCounts).sort((a, b) => b[1] - a[1])[0];
+  const favoriteCardioZone = topZone ? topZone[0] : null;
+  const cardioDays = cardioInYear.map((c) => workoutDay(c.date));
 
   const empty: WrappedData = {
     year, hasData: false,
     totalWorkouts: 0, totalWorkingSets: 0, totalReps: 0, totalTonnageLbs: 0,
     totalMinutes: 0, activeDays: 0, longestStreakDays: 0,
     cardioSessions: 0, totalCardioMiles: 0, totalCardioMinutes: 0,
+    totalCardioElevationFt: 0, longestRunMiles: null, fastestMileSecs: null,
+    favoriteCardioZone: null,
     topMuscleGroup: null, muscleBreakdown: [], topExercises: [],
     progression: [], biggestGain: null,
     busiestWeekday: null, mainCharacterLift: null, busiestMonth: null,
     title: 'No Data Yet', titleBlurb: 'Log some training and come back.',
   };
-  if (inYear.length === 0) return empty;
+  if (inYear.length === 0 && cardioInYear.length === 0) return empty;
 
   let totalWorkingSets = 0;
   let totalReps = 0;
@@ -311,10 +369,11 @@ export function buildWrapped(
     .filter((x): x is ExerciseProgress => x !== null)
     .sort((a, b) => b.gainLbs - a.gainLbs);
 
+  const allActiveDays = [...days, ...cardioDays];
   const busiestWeekdayEntry = Object.entries(weekdayCount).sort((a, b) => b[1] - a[1])[0];
   const busiestMonthEntry = Object.entries(monthCount).sort((a, b) => b[1] - a[1])[0];
   const mainCharacter = Object.values(exerciseSets).sort((a, b) => b.tonnage - a.tonnage)[0];
-  const streak = longestStreak(days);
+  const streak = longestStreak(allActiveDays);
   const { title, blurb: titleBlurb } = deriveTitle(groupSets, inYear.length, streak);
 
   return {
@@ -325,11 +384,15 @@ export function buildWrapped(
     totalReps,
     totalTonnageLbs: Math.round(totalTonnage),
     totalMinutes,
-    activeDays: new Set(days).size,
+    activeDays: new Set(allActiveDays).size,
     longestStreakDays: streak,
     cardioSessions,
     totalCardioMiles,
     totalCardioMinutes,
+    totalCardioElevationFt,
+    longestRunMiles,
+    fastestMileSecs,
+    favoriteCardioZone,
     topMuscleGroup: muscleBreakdown[0] ?? null,
     muscleBreakdown: muscleBreakdown.slice(0, 6),
     topExercises,

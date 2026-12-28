@@ -99,7 +99,18 @@ export default async function WrappedPage({
         lte: new Date(`${year + 1}-01-02T23:59:59.999Z`),
       },
     },
-    select: { date: true, sportType: true, durationSecs: true, distanceMeters: true },
+    select: {
+      date: true,
+      sportType: true,
+      title: true,
+      durationSecs: true,
+      movingSecs: true,
+      distanceMeters: true,
+      elevationGainM: true,
+      avgPaceSecsPerMi: true,
+      intensityZone: true,
+      routeJson: true,
+    },
   });
 
   const data = buildWrapped(workouts, year, cardioRows);

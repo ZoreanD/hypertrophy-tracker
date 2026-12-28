@@ -60,6 +60,7 @@ export type RoutineOptionProp = {
   name: string;
   sportType: string;
   intensityZone: string;
+  visibility?: 'PRIVATE' | 'FOLLOWERS' | string;
   warmupNotes: string | null;
   steps: Array<{ label: string; targetMiles?: number | null; targetMins?: number | null; zone?: string }>;
 };
@@ -273,6 +274,10 @@ export default function LiveRunClient({
   const [trimEnds, setTrimEnds] = useState(false);
   const [privacyMode, setPrivacyMode] = useState<RoutePrivacyMode>('standard');
   const [passphrase, setPassphrase] = useState('');
+  const [shareWithFollowers, setShareWithFollowers] = useState(
+    initialRoutine?.visibility === 'FOLLOWERS',
+  );
+  const [shareRoute, setShareRoute] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -355,6 +360,7 @@ export default function LiveRunClient({
     if (found) {
       setSportType(found.sportType);
       setIntensityZone(found.intensityZone);
+      setShareWithFollowers(found.visibility === 'FOLLOWERS');
     }
   }
 
@@ -928,6 +934,8 @@ export default function LiveRunClient({
         omitRoute: privacyMode === 'omit',
         encryptedRoute,
         cardioRoutineId: selectedRoutineId || null,
+        visibility: shareWithFollowers ? 'FOLLOWERS' : 'PRIVATE',
+        shareRoute: shareWithFollowers && privacyMode === 'standard' ? shareRoute : false,
       });
 
       if (!res.success) {
@@ -1371,6 +1379,33 @@ export default function LiveRunClient({
                 />
               </div>
             )}
+
+            <div className="space-y-2 border-t border-zinc-800 pt-3 text-sm text-zinc-300">
+              <p className="text-xs font-semibold text-zinc-300">Sharing</p>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shareWithFollowers}
+                  onChange={(e) => {
+                    setShareWithFollowers(e.target.checked);
+                    if (!e.target.checked) setShareRoute(false);
+                  }}
+                  className="accent-emerald-500"
+                />
+                Share with followers (sends activity notification)
+              </label>
+              {shareWithFollowers && privacyMode === 'standard' && (
+                <label className="flex items-center gap-2 pl-6 text-xs text-zinc-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shareRoute}
+                    onChange={(e) => setShareRoute(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Include GPS map when shared (off by default for privacy)
+                </label>
+              )}
+            </div>
           </div>
 
           {saveError && (

@@ -4,10 +4,18 @@ import { verifyToken } from '../../lib/auth';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import SaveTrialButton from './SaveTrialButton';
+import CardioRoutinesSection from './CardioRoutinesSection';
 
 export const dynamic = 'force-dynamic';
 
-export default async function RoutinesPage() {
+export default async function RoutinesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { tab } = await searchParams;
+  const activeTab = tab === 'cardio' ? 'cardio' : 'lifting';
+
   const cookieStore = await cookies();
   const token = cookieStore.get('auth_token')?.value;
   if (!token) return redirect('/login');
@@ -20,16 +28,22 @@ export default async function RoutinesPage() {
   });
   if (!profile) return redirect('/setup');
 
-  const routines = await prisma.routine.findMany({
-    where: { profileId: profile.id },
-    include: {
-      exercises: {
-        include: { exercise: true },
-        orderBy: { order: 'asc' },
+  const [routines, cardioRoutines] = await Promise.all([
+    prisma.routine.findMany({
+      where: { profileId: profile.id },
+      include: {
+        exercises: {
+          include: { exercise: true },
+          orderBy: { order: 'asc' },
+        },
       },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.cardioRoutine.findMany({
+      where: { profileId: profile.id },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
 
   // Resolve "based on @owner" attribution for cloned/trialed routines.
   const sourceIds = [...new Set(routines.map((r) => r.clonedFromRoutineId).filter(Boolean))] as string[];
@@ -42,14 +56,36 @@ export default async function RoutinesPage() {
   const sourceOwner: Record<string, string> = {};
   for (const s of sources) sourceOwner[s.id] = s.profile.user.username;
 
+  const serializedCardio = cardioRoutines.map((r) => {
+    const wu = r.warmupJson && typeof r.warmupJson === 'object' ? (r.warmupJson as { notes?: string }) : null;
+    const cd = r.cooldownJson && typeof r.cooldownJson === 'object' ? (r.cooldownJson as { notes?: string }) : null;
+    const steps = Array.isArray(r.stepsJson)
+      ? (r.stepsJson as Array<{ label: string; targetMiles?: number | null; targetMins?: number | null; zone?: string }>)
+      : [];
+    return {
+      id: r.id,
+      name: r.name,
+      sportType: r.sportType,
+      intensityZone: r.intensityZone,
+      weeklyFrequency: r.weeklyFrequency,
+      warmupNotes: wu?.notes ?? null,
+      cooldownNotes: cd?.notes ?? null,
+      notes: r.notes,
+      visibility: (r.visibility === 'FOLLOWERS' || r.visibility === 'LINK' ? r.visibility : 'PRIVATE') as
+        | 'PRIVATE'
+        | 'FOLLOWERS'
+        | 'LINK',
+      steps,
+    };
+  });
+
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100 md:p-12">
       <div className="mx-auto max-w-4xl space-y-8">
-
-        <header className="flex items-center justify-between border-b border-zinc-800 pb-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-6">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-white">Routines</h1>
-            <p className="mt-1 text-zinc-400">Your saved training templates.</p>
+            <p className="mt-1 text-zinc-400">Your saved lifting and cardio templates in one place.</p>
           </div>
           <div className="flex items-center gap-3">
             <Link
@@ -58,18 +94,46 @@ export default async function RoutinesPage() {
             >
               ← Dashboard
             </Link>
-            <Link
-              href="/routines/new"
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
-            >
-              + New Routine
-            </Link>
+            {activeTab === 'lifting' && (
+              <Link
+                href="/routines/new"
+                className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                + New Routine
+              </Link>
+            )}
           </div>
         </header>
 
-        {routines.length === 0 ? (
+        {/* Unified Routines Tabs */}
+        <div className="flex gap-2 border-b border-zinc-800">
+          <Link
+            href="/routines"
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition ${
+              activeTab === 'lifting'
+                ? 'border-emerald-500 text-white'
+                : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Lifting Routines ({routines.length})
+          </Link>
+          <Link
+            href="/routines?tab=cardio"
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition ${
+              activeTab === 'cardio'
+                ? 'border-sky-500 text-white'
+                : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Cardio Routines ({cardioRoutines.length})
+          </Link>
+        </div>
+
+        {activeTab === 'cardio' ? (
+          <CardioRoutinesSection routines={serializedCardio} />
+        ) : routines.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-700 p-12 text-center">
-            <p className="text-zinc-400">No routines yet.</p>
+            <p className="text-zinc-400">No lifting routines yet.</p>
             <p className="mt-1 text-sm text-zinc-500">
               Create your first routine to start planning your mesocycle.
             </p>
@@ -103,7 +167,7 @@ export default async function RoutinesPage() {
                         href={`/shared/${routine.clonedFromRoutineId}`}
                         className="mt-1 inline-block text-xs text-zinc-500 hover:text-emerald-400"
                       >
-                        based on @{sourceOwner[routine.clonedFromRoutineId]}'s routine
+                        based on @{sourceOwner[routine.clonedFromRoutineId]}&apos;s routine
                       </Link>
                     )}
                     {routine.notes && (
@@ -152,7 +216,6 @@ export default async function RoutinesPage() {
             ))}
           </div>
         )}
-
       </div>
     </main>
   );

@@ -93,9 +93,45 @@ export async function getUserPublicProfile(username: string) {
     orderBy: { updatedAt: 'desc' },
   });
 
-  const [followerCount, followingCount] = await Promise.all([
+  const [followerCount, followingCount, cardioRoutines, sharedRuns] = await Promise.all([
     prisma.follow.count({ where: { followingId: ownerId } }),
     prisma.follow.count({ where: { followerId: ownerId } }),
+    prisma.cardioRoutine.findMany({
+      where: {
+        profileId: ownerId,
+        visibility: isMe ? undefined : 'FOLLOWERS',
+      },
+      select: {
+        id: true,
+        name: true,
+        sportType: true,
+        intensityZone: true,
+        weeklyFrequency: true,
+        visibility: true,
+        subscriptions: me
+          ? { where: { subscriberId: me.id }, select: { id: true } }
+          : false,
+      },
+      orderBy: { updatedAt: 'desc' },
+    }),
+    isMe || following
+      ? prisma.cardioActivity.findMany({
+          where: { profileId: ownerId, visibility: 'FOLLOWERS' },
+          orderBy: { startedAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            title: true,
+            sportType: true,
+            date: true,
+            distanceMeters: true,
+            movingSecs: true,
+            durationSecs: true,
+            avgPaceSecsPerMi: true,
+            intensityZone: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   return {
@@ -113,6 +149,26 @@ export async function getUserPublicProfile(username: string) {
       visibility: r.visibility,
       exerciseCount: r._count.exercises,
       canOpen: isMe || following || r.visibility === 'LINK',
+    })),
+    cardioRoutines: cardioRoutines.map((r) => ({
+      id: r.id,
+      name: r.name,
+      sportType: r.sportType,
+      intensityZone: r.intensityZone,
+      weeklyFrequency: r.weeklyFrequency,
+      visibility: r.visibility as 'PRIVATE' | 'FOLLOWERS' | 'LINK',
+      isSubscribed: Array.isArray(r.subscriptions) && r.subscriptions.length > 0,
+      canAccess: isMe || following || r.visibility === 'LINK',
+    })),
+    sharedRuns: sharedRuns.map((c) => ({
+      id: c.id,
+      title: c.title,
+      sportType: c.sportType,
+      date: c.date.toISOString(),
+      distanceMeters: c.distanceMeters,
+      durationSecs: c.movingSecs ?? c.durationSecs,
+      avgPaceSecsPerMi: c.avgPaceSecsPerMi,
+      intensityZone: c.intensityZone,
     })),
   };
 }

@@ -42,7 +42,8 @@ const PATHS: Record<string, React.ReactNode> = {
   ),
   cardio: (
     <>
-      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+      <path d="M12 20.5s-7.5-4.7-7.5-10.3A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.5 3.1c0 5.6-7.5 10.3-7.5 10.3Z" />
+      <path d="M2 12.5h5.2l1.8-3 2.4 5.5 2-4 1.4 1.5H22" />
     </>
   ),
   settings: (

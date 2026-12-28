@@ -4,13 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { importGpxActivity, logManualCardio } from '../actions/cardio';
-import {
-  createCardioRoutine,
-  deleteCardioGoal,
-  deleteCardioRoutine,
-  saveCardioGoal,
-  seedStarterCardioRoutines,
-} from '../actions/cardio-goals';
+import { deleteCardioGoal, saveCardioGoal } from '../actions/cardio-goals';
+import RunningProgressionCard from './RunningProgressionCard';
+import type { RunningProgressionSummary } from '../../lib/runningProgression';
 import { formatSportLabel, formatMiles, formatCardioDuration } from '../../lib/cardioFormat';
 import {
   calculateVdot,
@@ -133,20 +129,20 @@ export default function CardioHubClient({
   stats,
   activities,
   goals = [],
-  routines = [],
   bestBenchmark = null,
+  progression = null,
 }: {
   todayStr: string;
   stats: CardioStats;
   activities: CardioRow[];
   goals?: CardioGoalRow[];
-  routines?: CardioRoutineRow[];
   bestBenchmark?: { distanceMeters: number; durationSecs: number; vdot: number; title: string } | null;
+  progression?: RunningProgressionSummary | null;
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<'overview' | 'goals' | 'routines'>('overview');
+  const [tab, setTab] = useState<'overview' | 'goals'>('overview');
   const [gpxZone, setGpxZone] = useState('EASY');
   const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -190,20 +186,7 @@ export default function CardioHubClient({
     bestBenchmark ? String(Math.round(bestBenchmark.distanceMeters)) : '5000',
   );
 
-  // Routine builder state
-  const [showRoutineForm, setShowRoutineForm] = useState(false);
-  const [rtName, setRtName] = useState('');
-  const [rtSport, setRtSport] = useState('RUNNING');
-  const [rtZone, setRtZone] = useState('EASY');
-  const [rtFreq, setRtFreq] = useState('2');
-  const [rtWarmup, setRtWarmup] = useState('');
-  const [rtCooldown, setRtCooldown] = useState('');
-  const [rtNotes, setRtNotes] = useState('');
-  const [rtStepLabel, setRtStepLabel] = useState('Easy aerobic run');
-  const [rtStepMiles, setRtStepMiles] = useState('3.0');
-  const [rtStepMins, setRtStepMins] = useState('30');
-  const [savingRoutine, setSavingRoutine] = useState(false);
-  const [seedingRoutines, setSeedingRoutines] = useState(false);
+  // Routine builder moved to /routines?tab=cardio
 
   useEffect(() => {
     try {
@@ -371,62 +354,6 @@ export default function CardioHubClient({
     if (res.success) router.refresh();
   }
 
-  async function handleSeedRoutines() {
-    setSeedingRoutines(true);
-    setToast(null);
-    const res = await seedStarterCardioRoutines();
-    setSeedingRoutines(false);
-    if (!res.success) {
-      setToast({ kind: 'err', text: res.error });
-      return;
-    }
-    setToast({
-      kind: 'ok',
-      text: res.createdCount > 0
-        ? `Added ${res.createdCount} starter cardio routine${res.createdCount !== 1 ? 's' : ''}.`
-        : 'All starter routines are already added.',
-    });
-    router.refresh();
-  }
-
-  async function handleCreateRoutine(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingRoutine(true);
-    setToast(null);
-    const res = await createCardioRoutine({
-      name: rtName,
-      sportType: rtSport,
-      intensityZone: rtZone,
-      weeklyFrequency: Number(rtFreq) || 1,
-      warmupNotes: rtWarmup,
-      cooldownNotes: rtCooldown,
-      notes: rtNotes,
-      steps: [
-        {
-          label: rtStepLabel,
-          targetMiles: rtStepMiles ? Number(rtStepMiles) : null,
-          targetMins: rtStepMins ? Number(rtStepMins) : null,
-          zone: rtZone,
-        },
-      ],
-    });
-    setSavingRoutine(false);
-    if (!res.success) {
-      setToast({ kind: 'err', text: res.error });
-      return;
-    }
-    setToast({ kind: 'ok', text: 'Cardio routine created.' });
-    setShowRoutineForm(false);
-    setRtName('');
-    router.refresh();
-  }
-
-  async function handleDeleteRoutine(routineId: string) {
-    if (!confirm('Delete this cardio routine?')) return;
-    const res = await deleteCardioRoutine(routineId);
-    if (res.success) router.refresh();
-  }
-
   return (
     <div className="space-y-6">
       {hasActiveLiveRun && (
@@ -440,25 +367,32 @@ export default function CardioHubClient({
       )}
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-zinc-800 pb-3">
-        {[
-          { key: 'overview', label: 'Runs & Overview' },
-          { key: 'goals', label: 'Goals & VDOT' },
-          { key: 'routines', label: `Routines${routines.length > 0 ? ` (${routines.length})` : ''}` },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => { setTab(t.key as typeof tab); setToast(null); }}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              tab === t.key
-                ? 'bg-rose-600 text-white'
-                : 'border border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-white'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { key: 'overview', label: 'Runs & Overview' },
+            { key: 'goals', label: 'Goals & VDOT' },
+          ].map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => { setTab(t.key as typeof tab); setToast(null); }}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                tab === t.key
+                  ? 'bg-rose-600 text-white'
+                  : 'border border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <Link
+          href="/routines?tab=cardio"
+          className="text-xs font-medium text-sky-400 hover:text-sky-300"
+        >
+          Cardio Routines →
+        </Link>
       </div>
 
       {toast && (
@@ -476,6 +410,8 @@ export default function CardioHubClient({
       {/* ── TAB 1: RUNS & OVERVIEW ──────────────────────────────────────────── */}
       {tab === 'overview' && (
         <div className="space-y-8">
+          {progression && <RunningProgressionCard progression={progression} />}
+
           {activeGoal && (
             <div className="rounded-xl border border-emerald-800/60 bg-emerald-950/15 p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1166,170 +1102,6 @@ export default function CardioHubClient({
               <p className="text-xs text-zinc-500">Enter a distance ≥800m and time ≥2:00 to compute VDOT zones.</p>
             )}
           </section>
-        </div>
-      )}
-
-      {/* ── TAB 3: CARDIO ROUTINES ──────────────────────────────────────────── */}
-      {tab === 'routines' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={handleSeedRoutines}
-              disabled={seedingRoutines}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {seedingRoutines ? 'Adding…' : '+ Add Starter Templates'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRoutineForm((v) => !v)}
-              className="rounded-md border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:border-zinc-500"
-            >
-              {showRoutineForm ? 'Cancel' : '+ Create Custom Routine'}
-            </button>
-          </div>
-
-          {showRoutineForm && (
-            <form onSubmit={handleCreateRoutine} className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={rtName}
-                    onChange={(e) => setRtName(e.target.value)}
-                    placeholder="e.g., Tempo Tuesday"
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Sport</label>
-                  <select value={rtSport} onChange={(e) => setRtSport(e.target.value)} className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white">
-                    <option value="RUNNING">Running</option>
-                    <option value="WALKING">Walking</option>
-                    <option value="CYCLING">Cycling</option>
-                    <option value="HIKING">Hiking</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Zone</label>
-                  <select value={rtZone} onChange={(e) => setRtZone(e.target.value)} className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white">
-                    {ZONE_OPTIONS.filter((z) => z.value).map((z) => (
-                      <option key={z.value} value={z.value}>{z.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Weekly Freq</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="7"
-                    value={rtFreq}
-                    onChange={(e) => setRtFreq(e.target.value)}
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Main Step</label>
-                  <input type="text" value={rtStepLabel} onChange={(e) => setRtStepLabel(e.target.value)} className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Target Miles</label>
-                  <input type="number" step="0.1" min="0" value={rtStepMiles} onChange={(e) => setRtStepMiles(e.target.value)} className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Target Mins</label>
-                  <input type="number" min="0" value={rtStepMins} onChange={(e) => setRtStepMins(e.target.value)} className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white" />
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Warm-up (optional — auto-fills science default)</label>
-                  <input type="text" value={rtWarmup} onChange={(e) => setRtWarmup(e.target.value)} placeholder="Easy jog + dynamic mobility" className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Cool-down (optional)</label>
-                  <input type="text" value={rtCooldown} onChange={(e) => setRtCooldown(e.target.value)} placeholder="Easy walk/jog" className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Notes</label>
-                <input type="text" value={rtNotes} onChange={(e) => setRtNotes(e.target.value)} placeholder="Optional coaching note" className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white" />
-              </div>
-              <button
-                type="submit"
-                disabled={savingRoutine}
-                className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-              >
-                {savingRoutine ? 'Saving…' : 'Save Routine'}
-              </button>
-            </form>
-          )}
-
-          {routines.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-700 p-8 text-center">
-              <p className="text-zinc-400">No cardio routines yet.</p>
-              <p className="mt-1 text-sm text-zinc-500">
-                Click &quot;+ Add Starter Templates&quot; to get 4 evidence-based running sessions you can schedule on your calendar.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {routines.map((r) => (
-                <div key={r.id} className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 flex flex-col justify-between gap-3">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-semibold text-white">{r.name}</h3>
-                      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${ZONE_BADGE[r.intensityZone] ?? 'bg-zinc-800 text-zinc-300 border-zinc-700'}`}>
-                        {r.intensityZone}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500">
-                      {formatSportLabel(r.sportType)} · {r.weeklyFrequency}×/week
-                    </p>
-                    {r.warmupNotes && (
-                      <p className="text-xs text-zinc-400">
-                        <span className="text-emerald-400 font-medium">Warm-up:</span> {r.warmupNotes}
-                      </p>
-                    )}
-                    {r.steps.length > 0 && (
-                      <ul className="list-disc list-inside text-xs text-zinc-300 space-y-0.5">
-                        {r.steps.map((st, idx) => (
-                          <li key={idx}>
-                            {st.label}
-                            {st.targetMiles ? ` (${st.targetMiles} mi)` : ''}
-                            {st.targetMins ? ` · ~${st.targetMins} min` : ''}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {r.notes && <p className="text-[11px] text-zinc-500 italic">{r.notes}</p>}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
-                    <Link
-                      href={`/cardio/live?routineId=${r.id}`}
-                      className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
-                    >
-                      Start Live →
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRoutine(r.id)}
-                      className="text-xs text-zinc-500 hover:text-red-400"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )}
     </div>

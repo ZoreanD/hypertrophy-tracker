@@ -26,7 +26,8 @@ import {
   checkLegDayInterference,
   assessRaceTaper,
 } from '../../lib/concurrentTraining';
-import { computeSingleRunCap30d, formatHMS, metersToMiles } from '../../lib/runningMath';
+import { computeSingleRunCap30d, formatHMS, formatPaceSecs, metersToMiles } from '../../lib/runningMath';
+import { formatSportLabel, formatMiles, formatCardioDuration } from '../../lib/cardioFormat';
 
 export const dynamic = 'force-dynamic';
 
@@ -258,7 +259,7 @@ const todayWorkouts = await prisma.workout.findMany({
 const thirtyDaysAgoDash = new Date(Date.now() - 30 * 86400000);
 const fourteenDaysAgoDash = new Date(Date.now() - 14 * 86400000);
 const sevenDaysAgoDash = new Date(Date.now() - 7 * 86400000);
-const [last30Cardio, activeCardioGoal, todayScheduledCardio] = await Promise.all([
+const [last30Cardio, activeCardioGoal, todayScheduledCardio, last7Workouts] = await Promise.all([
   prisma.cardioActivity.findMany({
     where: { profileId: profile.id, startedAt: { gte: thirtyDaysAgoDash } },
     orderBy: { startedAt: 'desc' },
@@ -274,6 +275,15 @@ const [last30Cardio, activeCardioGoal, todayScheduledCardio] = await Promise.all
     },
     include: { cardioRoutine: true },
     orderBy: { date: 'asc' },
+  }),
+  prisma.workout.findMany({
+    where: {
+      profileId: profile.id,
+      date: { gte: sevenDaysAgoDash },
+      durationMins: { gt: 0 },
+    },
+    include: { sets: { where: { isWarmup: false }, select: { side: true } } },
+    orderBy: { date: 'desc' },
   }),
 ]);
 
@@ -293,6 +303,51 @@ const weekCardioMiles = Math.round(
 ) / 10;
 const cap30dDash = computeSingleRunCap30d(last30RunsOnly.map((r) => r.distanceMeters ?? 0));
 const taperDash = assessRaceTaper(activeCardioGoal?.targetDate ?? null);
+
+type RecentSessionEntry =
+  | {
+      kind: 'workout';
+      id: string;
+      sortMs: number;
+      date: Date;
+      title: string;
+      durationMins: number;
+      setCount: number;
+    }
+  | {
+      kind: 'cardio';
+      id: string;
+      sortMs: number;
+      date: Date;
+      title: string;
+      sportLabel: string;
+      distanceStr: string | null;
+      paceStr: string | null;
+      durationStr: string;
+    };
+
+const recentSessions: RecentSessionEntry[] = [
+  ...last7Workouts.map((w) => ({
+    kind: 'workout' as const,
+    id: w.id,
+    sortMs: w.date.getTime(),
+    date: w.date,
+    title: w.focus,
+    durationMins: w.durationMins,
+    setCount: countWorkingSets(w.sets),
+  })),
+  ...last7Cardio.map((c) => ({
+    kind: 'cardio' as const,
+    id: c.id,
+    sortMs: c.startedAt.getTime(),
+    date: c.date,
+    title: c.title ?? formatSportLabel(c.sportType),
+    sportLabel: c.sportType.toUpperCase().includes('RUN') ? 'Run' : formatSportLabel(c.sportType),
+    distanceStr: formatMiles(c.distanceMeters),
+    paceStr: formatPaceSecs(c.avgPaceSecsPerMi),
+    durationStr: formatCardioDuration(c.movingSecs ?? c.durationSecs),
+  })),
+].sort((a, b) => b.sortMs - a.sortMs);
 
 const legDayWarnings = todayScheduled
   .map((s) => checkLegDayInterference(last30Cardio, s.routine.focus ?? ''))
@@ -590,28 +645,64 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
 
         <section>
           <h2 className="mb-4 text-xl font-semibold text-zinc-200">Recent Sessions</h2>
-          {recentWorkouts.length === 0 ? (
+          {recentSessions.length === 0 ? (
             <div className="rounded-xl border border-dashed border-zinc-700 p-8 text-center">
-              <p className="text-zinc-400">No workouts recorded in the last 7 days.</p>
-              <p className="mt-1 text-sm text-zinc-500">Time to hit the iron.</p>
+              <p className="text-zinc-400">No sessions recorded in the last 7 days.</p>
+              <p className="mt-1 text-sm text-zinc-500">Time to lift or go for a run.</p>
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
               <ul className="divide-y divide-zinc-800">
-                {recentWorkouts.map((workout: any) => (
-                  <li key={workout.id} className="flex items-center justify-between p-4 hover:bg-zinc-800/50">
-                    <div>
-                      <p className="font-medium text-white">{workout.focus}</p>
-                      <p className="text-sm text-zinc-400">
-                        {workout.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-medium text-zinc-300">{workout.durationMins} mins</p>
-                      <p className="text-xs text-zinc-600">{workout.sets.length} sets</p>
-                    </div>
-                  </li>
-                ))}
+                {recentSessions.map((session) =>
+                  session.kind === 'workout' ? (
+                    <li key={`w-${session.id}`}>
+                      <Link
+                        href={`/workout/${session.id}`}
+                        className="flex items-center justify-between p-4 hover:bg-zinc-800/50"
+                      >
+                        <div>
+                          <p className="font-medium text-white">{session.title}</p>
+                          <p className="text-sm text-zinc-400">
+                            {session.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-medium text-zinc-300">{session.durationMins} mins</p>
+                          <p className="text-xs text-zinc-500">{session.setCount} sets</p>
+                        </div>
+                      </Link>
+                    </li>
+                  ) : (
+                    <li key={`c-${session.id}`}>
+                      <Link
+                        href={`/cardio/${session.id}`}
+                        className="flex items-center justify-between p-4 hover:bg-zinc-800/50"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="font-medium text-white">{session.title}</p>
+                            <span className="rounded bg-sky-900/70 border border-sky-600/60 px-1.5 py-0.5 text-[10px] font-semibold text-sky-100">
+                              {session.sportLabel}
+                            </span>
+                          </div>
+                          <p className="text-sm text-zinc-400">
+                            {session.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-medium text-zinc-300">
+                            {session.distanceStr ?? session.durationStr}
+                          </p>
+                          <p className="text-xs text-zinc-500">
+                            {[session.paceStr, session.distanceStr ? session.durationStr : null]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
+                      </Link>
+                    </li>
+                  ),
+                )}
               </ul>
             </div>
           )}

@@ -68,9 +68,10 @@ model Profile {
   scheduledCardio   ScheduledCardio[]
 
   // Social graph (Strava-style, one-way, open)
-  following            Follow[]              @relation("Following")  // rows where I am the follower
-  followers            Follow[]              @relation("Followers")  // rows where I am being followed
-  routineSubscriptions RoutineSubscription[]                         // routines I track for live updates
+  following                 Follow[]                    @relation("Following")  // rows where I am the follower
+  followers                 Follow[]                    @relation("Followers")  // rows where I am being followed
+  routineSubscriptions      RoutineSubscription[]                               // routines I track for live updates
+  cardioRoutineSubscriptions CardioRoutineSubscription[]                        // cardio routines I track for live updates
 }
 
 // One-way follow edge. follower -> following.
@@ -480,6 +481,8 @@ model CardioActivity {
   routeJson        Json?
   runGroupId       String?
   cardioRoutineId  String?
+  visibility       String    @default("PRIVATE") // PRIVATE | FOLLOWERS
+  shareRoute       Boolean   @default(false)
   source           String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -523,14 +526,31 @@ model CardioRoutine {
   stepsJson       Json?
   cooldownJson    Json?
   notes           String?
+  visibility      String   @default("PRIVATE") // PRIVATE | FOLLOWERS | LINK
+  shareToken      String?  @unique
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  profile         Profile           @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  profile         Profile                     @relation(fields: [profileId], references: [id], onDelete: Cascade)
   activities      CardioActivity[]
   scheduledCardio ScheduledCardio[]
+  subscriptions   CardioRoutineSubscription[]
 
   @@index([profileId])
+}
+
+model CardioRoutineSubscription {
+  id               String   @id @default(uuid())
+  subscriberId     String
+  cardioRoutineId  String
+  notifyOnComplete Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  subscriber    Profile       @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  cardioRoutine CardioRoutine @relation(fields: [cardioRoutineId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriberId, cardioRoutineId])
+  @@index([cardioRoutineId])
 }
 
 model ScheduledCardio {

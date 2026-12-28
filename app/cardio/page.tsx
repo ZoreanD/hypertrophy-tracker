@@ -9,6 +9,7 @@ import {
   metersToMiles,
   type RunSegment,
 } from '../../lib/runningMath';
+import { buildRunningProgression } from '../../lib/runningProgression';
 import {
   computeCompensatedCardioAllowance,
   assessIntensityDistribution,
@@ -39,7 +40,7 @@ export default async function CardioPage() {
   const fourteenDaysAgo = new Date(now.getTime() - 14 * 86400000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
-  const [activities, goals, routines] = await Promise.all([
+  const [activities, goals, allRunsForPr] = await Promise.all([
     prisma.cardioActivity.findMany({
       where: {
         profileId: profile.id,
@@ -51,9 +52,27 @@ export default async function CardioPage() {
       where: { profileId: profile.id },
       orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
     }),
-    prisma.cardioRoutine.findMany({
-      where: { profileId: profile.id },
-      orderBy: { createdAt: 'desc' },
+    prisma.cardioActivity.findMany({
+      where: {
+        profileId: profile.id,
+        sportType: { contains: 'RUN' },
+      },
+      select: {
+        id: true,
+        sportType: true,
+        title: true,
+        date: true,
+        startedAt: true,
+        durationSecs: true,
+        movingSecs: true,
+        elapsedSecs: true,
+        distanceMeters: true,
+        avgPaceSecsPerMi: true,
+        gapSecsPerMi: true,
+        intensityZone: true,
+        routeJson: true,
+      },
+      orderBy: { startedAt: 'asc' },
     }),
   ]);
 
@@ -87,6 +106,8 @@ export default async function CardioPage() {
       distanceMeters: a.distanceMeters,
     })),
   );
+
+  const progression = buildRunningProgression(allRunsForPr);
 
   // Best recent running benchmark for pre-populating VDOT calculator
   let bestBenchmark: { distanceMeters: number; durationSecs: number; vdot: number; title: string } | null = null;
@@ -146,25 +167,6 @@ export default async function CardioPage() {
     isActive: g.isActive,
   }));
 
-  const serializedRoutines = routines.map((r) => {
-    const wu = r.warmupJson && typeof r.warmupJson === 'object' ? (r.warmupJson as { notes?: string }) : null;
-    const cd = r.cooldownJson && typeof r.cooldownJson === 'object' ? (r.cooldownJson as { notes?: string }) : null;
-    const steps = Array.isArray(r.stepsJson)
-      ? (r.stepsJson as Array<{ label: string; targetMiles?: number | null; targetMins?: number | null; zone?: string }>)
-      : [];
-    return {
-      id: r.id,
-      name: r.name,
-      sportType: r.sportType,
-      intensityZone: r.intensityZone,
-      weeklyFrequency: r.weeklyFrequency,
-      warmupNotes: wu?.notes ?? null,
-      cooldownNotes: cd?.notes ?? null,
-      notes: r.notes,
-      steps,
-    };
-  });
-
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100 md:p-12">
       <div className="mx-auto max-w-4xl space-y-8">
@@ -175,9 +177,15 @@ export default async function CardioPage() {
             </Link>
             <h1 className="text-3xl font-bold tracking-tight text-white">Cardio Hub</h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Track runs live, import GPX, set dual hypertrophy/running goals, and schedule cardio routines.
+              Track runs live, import GPX, monitor progressive overload &amp; PRs, and set running goals.
             </p>
           </div>
+          <Link
+            href="/routines?tab=cardio"
+            className="rounded-md border border-zinc-700 px-3.5 py-2 text-sm font-semibold text-zinc-300 hover:border-zinc-500 hover:text-white"
+          >
+            Manage Cardio Routines →
+          </Link>
         </header>
 
         <CardioHubClient
@@ -196,8 +204,8 @@ export default async function CardioPage() {
           }}
           activities={serialized}
           goals={serializedGoals}
-          routines={serializedRoutines}
           bestBenchmark={bestBenchmark}
+          progression={progression}
         />
       </div>
     </main>

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import type { WrappedData } from '../../../lib/wrapped';
+import { formatPaceSecs } from '../../../lib/runningMath';
 
 // Each slide is a full-screen card. Tap the right half to advance, the left
 // half to go back — the pattern people already know from Stories/Rewind.
@@ -94,22 +95,53 @@ export default function WrappedStory({
     ...(data.cardioSessions > 0 ? [{
       key: 'cardio',
       render: () => (
-        <div className="space-y-3 text-center">
+        <div className="space-y-4 text-center">
           <p className="text-zinc-400">On top of the iron</p>
           {data.totalCardioMiles > 0 ? (
             <>
               <Big value={Math.round(data.totalCardioMiles)} suffix=" mi" />
-              <p className="text-xl text-rose-300">covered in cardio</p>
+              <p className="text-xl text-sky-300">covered in cardio</p>
             </>
           ) : (
             <>
               <Big value={data.cardioSessions} />
-              <p className="text-xl text-rose-300">cardio sessions</p>
+              <p className="text-xl text-sky-300">cardio sessions</p>
             </>
           )}
-          <p className="pt-4 text-sm text-zinc-500">
+          <p className="text-sm text-zinc-400">
             {data.cardioSessions} session{data.cardioSessions !== 1 ? 's' : ''} · {fmt(data.totalCardioMinutes)} minutes total
           </p>
+          {(data.fastestMileSecs != null || data.longestRunMiles != null || data.totalCardioElevationFt > 0) && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 text-xs">
+              {data.fastestMileSecs != null && (
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-3">
+                  <p className="text-zinc-500">Fastest Mile</p>
+                  <p className="mt-0.5 text-base font-bold text-amber-300">
+                    {formatPaceSecs(data.fastestMileSecs)?.replace(' /mi', '')}
+                  </p>
+                </div>
+              )}
+              {data.longestRunMiles != null && (
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-3">
+                  <p className="text-zinc-500">Longest Run</p>
+                  <p className="mt-0.5 text-base font-bold text-white">
+                    {data.longestRunMiles.toFixed(2)} mi
+                  </p>
+                </div>
+              )}
+              {data.totalCardioElevationFt > 0 && (
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-3 col-span-2 sm:col-span-1">
+                  <p className="text-zinc-500">Elevation Climbed</p>
+                  <p className="mt-0.5 text-base font-bold text-sky-300">
+                    +{fmt(data.totalCardioElevationFt)} ft
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+          {data.favoriteCardioZone && (
+            <p className="text-xs text-zinc-500">Favorite zone: {data.favoriteCardioZone}</p>
+          )}
         </div>
       ),
     }] : []),
@@ -308,6 +340,7 @@ export default function WrappedStory({
       ['WORKING SETS', fmt(data.totalWorkingSets)],
       ['TOTAL REPS', fmt(data.totalReps)],
       ['POUNDS MOVED', fmt(data.totalTonnageLbs)],
+      ...(data.totalCardioMiles > 0 ? [['MILES RUN', data.totalCardioMiles.toFixed(1)] as [string, string]] : []),
       ['TOP MUSCLE', data.topMuscleGroup?.label ?? '—'],
       ['LONGEST STREAK', `${data.longestStreakDays} days`],
     ];

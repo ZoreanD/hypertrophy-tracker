@@ -79,7 +79,7 @@ const FOCUS_COLORS: Record<string, string> = {
   Shoulders: 'bg-orange-900/60 text-orange-300 border-orange-700',
   Arms: 'bg-pink-900/60 text-pink-300 border-pink-700',
   Core: 'bg-lime-900/60 text-lime-300 border-lime-700',
-  Cardio: 'bg-rose-900/60 text-rose-300 border-rose-700',
+  Cardio: 'bg-sky-900/70 text-sky-100 border-sky-500',
 };
 
 // Base hue per focus (exposed as --chip on the chip). The dark themes use the
@@ -88,7 +88,7 @@ const FOCUS_COLORS: Record<string, string> = {
 const FOCUS_HUE: Record<string, string> = {
   Push: '#3b82f6', Pull: '#a855f7', Legs: '#22c55e', Upper: '#06b6d4',
   Lower: '#14b8a6', Fullbody: '#eab308', Chest: '#ef4444', Back: '#6366f1',
-  Shoulders: '#f97316', Arms: '#ec4899', Core: '#84cc16', Cardio: '#f43f5e',
+  Shoulders: '#f97316', Arms: '#ec4899', Core: '#84cc16', Cardio: '#0284c7',
 };
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -318,7 +318,7 @@ export default function CalendarView({
             })),
             ...schedCardioItems.map((sc) => ({
               key: `sc-${sc.id}`,
-              label: `📅 🏃 ${sc.routineName}`,
+              label: 'Run',
               focus: 'Cardio',
             })),
             ...adHocItems.map((w) => ({
@@ -326,16 +326,11 @@ export default function CalendarView({
               label: w.focus || (w.isAdHoc ? 'Ad-hoc' : 'Workout'),
               focus: w.focus,
             })),
-            ...cardioItems.map((c) => {
-              const mi = c.distanceMeters && c.distanceMeters > 0
-                ? `${(c.distanceMeters / 1609.344).toFixed(1)} mi`
-                : formatSportLabel(c.sportType);
-              return {
-                key: c.id,
-                label: `🏃 ${mi}`,
-                focus: 'Cardio',
-              };
-            }),
+            ...cardioItems.map((c) => ({
+              key: c.id,
+              label: 'Run',
+              focus: 'Cardio',
+            })),
           ];
 
           return (
@@ -512,18 +507,18 @@ export default function CalendarView({
                 return (
                   <div
                     key={c.id}
-                    className="flex items-center justify-between rounded-lg border border-rose-800/60 bg-rose-950/20 p-3"
+                    className="flex items-center justify-between rounded-lg border border-sky-700/60 bg-sky-950/25 p-3"
                   >
                     <div>
                       <p className="text-sm font-medium text-white">
-                        🏃 {c.title ?? formatSportLabel(c.sportType)}
+                        {c.title ?? formatSportLabel(c.sportType)}
                       </p>
-                      <p className="text-xs text-rose-300/80">{parts.join(' · ')}</p>
+                      <p className="text-xs text-zinc-300">{parts.join(' · ')}</p>
                     </div>
                     <div className="flex items-center gap-3">
                       <Link
                         href={`/cardio/${c.id}`}
-                        className="rounded-md border border-rose-700 px-3 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-950/40"
+                        className="rounded-md border border-sky-600 px-3 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-950/50"
                       >
                         View details →
                       </Link>

@@ -1,10 +1,12 @@
 'use server';
 
+import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import prisma from '../../lib/prisma';
 import { verifyToken } from '../../lib/auth';
+import { isFollowing } from '../../lib/social';
 
 const VALID_GOAL_TYPES = new Set(['RACE_TIME', 'WEEKLY_MILEAGE', 'PACE_TARGET']);
 const VALID_PRIORITY_MODES = new Set(['HYPERTROPHY_FIRST', 'BALANCED', 'RUNNING_FIRST']);
@@ -174,6 +176,7 @@ export async function createCardioRoutine(input: {
   steps: CardioRoutineStep[];
   cooldownNotes?: string;
   notes?: string;
+  visibility?: 'PRIVATE' | 'FOLLOWERS' | 'LINK';
 }) {
   try {
     const profile = await getProfile();
@@ -204,6 +207,12 @@ export async function createCardioRoutine(input: {
       zone: s.zone && VALID_ZONES.has(s.zone.toUpperCase()) ? s.zone.toUpperCase() : intensityZone,
     }));
 
+    const vis =
+      input.visibility === 'FOLLOWERS' || input.visibility === 'LINK'
+        ? input.visibility
+        : 'PRIVATE';
+    const shareToken = vis === 'LINK' ? randomUUID().replace(/-/g, '') : null;
+
     const routine = await prisma.cardioRoutine.create({
       data: {
         profileId: profile.id,
@@ -215,12 +224,16 @@ export async function createCardioRoutine(input: {
         stepsJson: steps as unknown as Prisma.InputJsonValue,
         cooldownJson: { notes: cooldownText } as Prisma.InputJsonValue,
         notes: input.notes?.trim() || null,
+        visibility: vis,
+        shareToken,
       },
     });
 
+    revalidatePath('/routines');
     revalidatePath('/cardio');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
+    revalidatePath('/following');
 
     return { success: true as const, routineId: routine.id };
   } catch (error) {
@@ -313,6 +326,7 @@ export async function seedStarterCardioRoutines() {
       createdCount += 1;
     }
 
+    revalidatePath('/routines');
     revalidatePath('/cardio');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
@@ -338,12 +352,129 @@ export async function deleteCardioRoutine(routineId: string) {
     }
 
     await prisma.cardioRoutine.delete({ where: { id: routineId } });
+    revalidatePath('/routines');
     revalidatePath('/cardio');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
+    revalidatePath('/following');
     return { success: true as const };
   } catch (error) {
     console.error('deleteCardioRoutine failed:', error);
     return { success: false as const, error: 'Failed to delete routine.' };
+  }
+}
+
+export async function setCardioRoutineVisibility(
+  routineId: string,
+  visibility: 'PRIVATE' | 'FOLLOWERS' | 'LINK',
+) {
+  try {
+    const profile = await getProfile();
+    if (!profile) return { success: false as const, error: 'Not authenticated' };
+
+    const existing = await prisma.cardioRoutine.findUnique({
+      where: { id: routineId },
+      select: { profileId: true, shareToken: true },
+    });
+    if (!existing || existing.profileId !== profile.id) {
+      return { success: false as const, error: 'Routine not found' };
+    }
+
+    const shareToken =
+      visibility === 'LINK'
+        ? existing.shareToken ?? randomUUID().replace(/-/g, '')
+        : existing.shareToken;
+
+    await prisma.cardioRoutine.update({
+      where: { id: routineId },
+      data: { visibility, shareToken },
+    });
+
+    revalidatePath('/routines');
+    revalidatePath('/cardio');
+    revalidatePath('/following');
+    return { success: true as const, shareToken: visibility === 'LINK' ? shareToken : null };
+  } catch (error) {
+    console.error('setCardioRoutineVisibility failed:', error);
+    return { success: false as const, error: 'Failed to update visibility.' };
+  }
+}
+
+export async function setCardioRoutineSubscription(cardioRoutineId: string, subscribed: boolean) {
+  try {
+    const profile = await getProfile();
+    if (!profile) return { success: false as const, error: 'Not authenticated' };
+
+    const routine = await prisma.cardioRoutine.findUnique({
+      where: { id: cardioRoutineId },
+      select: { profileId: true, visibility: true },
+    });
+    if (!routine) return { success: false as const, error: 'Routine not found' };
+    if (routine.profileId === profile.id) {
+      return { success: false as const, error: "Can't subscribe to your own routine" };
+    }
+    const allowed =
+      routine.visibility === 'LINK' ||
+      (routine.visibility === 'FOLLOWERS' && (await isFollowing(profile.id, routine.profileId)));
+    if (!allowed) return { success: false as const, error: 'Follow first' };
+
+    if (subscribed) {
+      await prisma.cardioRoutineSubscription.upsert({
+        where: { subscriberId_cardioRoutineId: { subscriberId: profile.id, cardioRoutineId } },
+        update: { notifyOnComplete: true },
+        create: { subscriberId: profile.id, cardioRoutineId, notifyOnComplete: true },
+      });
+    } else {
+      await prisma.cardioRoutineSubscription.deleteMany({
+        where: { subscriberId: profile.id, cardioRoutineId },
+      });
+    }
+    revalidatePath('/following');
+    return { success: true as const };
+  } catch (error) {
+    console.error('setCardioRoutineSubscription failed:', error);
+    return { success: false as const, error: 'Failed to update subscription.' };
+  }
+}
+
+export async function cloneCardioRoutine(sourceRoutineId: string) {
+  try {
+    const profile = await getProfile();
+    if (!profile) return { success: false as const, error: 'Not authenticated' };
+
+    const source = await prisma.cardioRoutine.findUnique({
+      where: { id: sourceRoutineId },
+    });
+    if (!source) return { success: false as const, error: 'Routine not found' };
+    if (source.profileId !== profile.id) {
+      const allowed =
+        source.visibility === 'LINK' ||
+        (source.visibility === 'FOLLOWERS' && (await isFollowing(profile.id, source.profileId)));
+      if (!allowed) return { success: false as const, error: 'Not allowed' };
+    }
+
+    const created = await prisma.cardioRoutine.create({
+      data: {
+        profileId: profile.id,
+        name: source.name,
+        sportType: source.sportType,
+        intensityZone: source.intensityZone,
+        weeklyFrequency: source.weeklyFrequency,
+        warmupJson: (source.warmupJson ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+        stepsJson: (source.stepsJson ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+        cooldownJson: (source.cooldownJson ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+        notes: source.notes,
+        visibility: 'PRIVATE',
+      },
+      select: { id: true },
+    });
+
+    revalidatePath('/routines');
+    revalidatePath('/cardio');
+    revalidatePath('/calendar');
+    return { success: true as const, routineId: created.id };
+  } catch (error) {
+    console.error('cloneCardioRoutine failed:', error);
+    return { success: false as const, error: 'Failed to clone routine.' };
   }
 }

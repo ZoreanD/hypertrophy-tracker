@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28-android-apk';
+export const CHANGELOG_VERSION = '2026.12.28-running-v2';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-28',
+    title: 'Interactive GPS maps, running PRs & progressive overload',
+    body: 'Added real interactive Leaflet GPS maps (Street, Dark, Topo & offline SVG) with clickable mile/half-mile markers and a Pace & Elevation profile, plus Strava-style Best Efforts PRs (400m to Half Marathon), negative split detection, 4-week running pace & Zone 2 progressive overload charts, unified Lifting + Cardio Routines under /routines, follower run sharing & push notifications, readable Calendar "Run" chips, Recent Sessions runs on Dashboard, updated heart-ECG icon, and full running stats in Year in Review.',
+    tag: 'new',
+  },
   {
     date: '2026-12-28',
     title: 'Android APK shell, native banners & offline rest alarms',

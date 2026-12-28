@@ -11,6 +11,7 @@ import {
   type RoutePoint,
   type RunSegment,
 } from '../../../lib/runningMath';
+import { rankRunBestEfforts } from '../../../lib/runningProgression';
 import { isEncryptedRoute } from '../../../lib/routeCrypto';
 import RunDetailClient from './RunDetailClient';
 
@@ -44,21 +45,45 @@ export default async function CardioDetailPage({
   }
 
   // Compare against the 30 days strictly BEFORE this activity for Frandsen (2025) spike risk
+  // and load all profile runs for all-time Best Efforts PR medals.
   const prior30Start = new Date(activity.startedAt.getTime() - 30 * 86400000);
-  const priorRuns = await prisma.cardioActivity.findMany({
-    where: {
-      profileId: profile.id,
-      id: { not: activity.id },
-      startedAt: { gte: prior30Start, lt: activity.startedAt },
-      sportType: { contains: 'RUN' },
-    },
-    select: { distanceMeters: true },
-  });
+  const [priorRuns, allRuns] = await Promise.all([
+    prisma.cardioActivity.findMany({
+      where: {
+        profileId: profile.id,
+        id: { not: activity.id },
+        startedAt: { gte: prior30Start, lt: activity.startedAt },
+        sportType: { contains: 'RUN' },
+      },
+      select: { distanceMeters: true },
+    }),
+    prisma.cardioActivity.findMany({
+      where: {
+        profileId: profile.id,
+        sportType: { contains: 'RUN' },
+      },
+      select: {
+        id: true,
+        title: true,
+        date: true,
+        sportType: true,
+        distanceMeters: true,
+        movingSecs: true,
+        elapsedSecs: true,
+        durationSecs: true,
+        routeJson: true,
+      },
+    }),
+  ]);
 
   const cap = computeSingleRunCap30d(priorRuns.map((r) => r.distanceMeters ?? 0));
   const spike = activity.distanceMeters
     ? assessRunSpike(activity.distanceMeters, cap.maxSingleRunMeters)
     : null;
+
+  const medals = activity.sportType.toUpperCase().includes('RUN')
+    ? rankRunBestEfforts(activity.id, allRuns)
+    : [];
 
   // VDOT scored strictly on elapsed time (per Daniels & Gilbert / race-timing rule)
   const vdotScore = activity.sportType.toUpperCase().includes('RUN') && activity.distanceMeters
@@ -99,6 +124,8 @@ export default async function CardioDetailPage({
             trainingState: activity.trainingState,
             rpe: activity.rpe,
             notes: activity.notes,
+            visibility: activity.visibility === 'FOLLOWERS' ? 'FOLLOWERS' : 'PRIVATE',
+            shareRoute: activity.shareRoute,
             source: activity.source,
             splits,
             segments,
@@ -109,6 +136,7 @@ export default async function CardioDetailPage({
           priorMaxMeters={cap.maxSingleRunMeters}
           vdotScore={vdotScore}
           vdotZones={vdotZones}
+          medals={medals}
         />
       </div>
     </main>

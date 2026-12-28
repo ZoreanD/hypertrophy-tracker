@@ -77,6 +77,7 @@ export default async function LiveRunPage({
       name: r.name,
       sportType: r.sportType,
       intensityZone: r.intensityZone,
+      visibility: r.visibility === 'FOLLOWERS' ? 'FOLLOWERS' : 'PRIVATE',
       warmupNotes: wu?.notes ?? null,
       steps,
     };

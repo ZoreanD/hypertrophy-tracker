@@ -31,6 +31,68 @@ const VALID_ZONES = new Set([
 
 const VALID_STATES = new Set(['NORMAL', 'DELOAD', 'TAPER', 'RETURNING']);
 const VALID_SEG_TYPES = new Set<RunSegmentType>(['WARMUP', 'WORK', 'RECOVERY', 'COOLDOWN']);
+const VALID_VIS = new Set(['PRIVATE', 'FOLLOWERS']);
+
+function normalizeVis(raw?: string | null): 'PRIVATE' | 'FOLLOWERS' {
+  const v = (raw ?? '').toUpperCase();
+  return VALID_VIS.has(v) ? (v as 'PRIVATE' | 'FOLLOWERS') : 'PRIVATE';
+}
+
+// Best-effort push notification to followers & routine subscribers when a run is shared.
+async function notifyFollowersOfCardio(
+  profile: { id: string; userId: string },
+  activity: {
+    sportType: string;
+    title: string | null;
+    distanceMeters: number | null;
+    durationSecs: number;
+    intensityZone: string | null;
+    cardioRoutineId: string | null;
+    visibility: string;
+  },
+) {
+  if (activity.visibility !== 'FOLLOWERS') return;
+  try {
+    const [followers, subs] = await Promise.all([
+      prisma.follow.findMany({
+        where: { followingId: profile.id },
+        select: { followerId: true },
+      }),
+      activity.cardioRoutineId
+        ? prisma.cardioRoutineSubscription.findMany({
+            where: { cardioRoutineId: activity.cardioRoutineId, notifyOnComplete: true },
+            select: { subscriberId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const recipientIds = new Set<string>();
+    for (const f of followers) recipientIds.add(f.followerId);
+    for (const s of subs) recipientIds.add(s.subscriberId);
+    recipientIds.delete(profile.id);
+    if (recipientIds.size === 0) return;
+
+    const owner = await prisma.user.findUnique({
+      where: { id: profile.userId },
+      select: { username: true },
+    });
+    const miles = formatMiles(activity.distanceMeters);
+    const pace = formatPacePerMile(activity.distanceMeters, activity.durationSecs);
+    const label = activity.title ?? formatSportLabel(activity.sportType);
+    const title = miles
+      ? `@${owner?.username ?? 'A runner'} finished ${miles} (${label})`
+      : `@${owner?.username ?? 'A runner'} finished ${label}`;
+    const bodyParts = [pace, activity.intensityZone].filter(Boolean);
+    const body = bodyParts.length > 0 ? bodyParts.join(' · ') : 'View their run stats.';
+
+    const { sendPushToProfile } = await import('../../lib/push');
+    await Promise.all(
+      Array.from(recipientIds).map((id) => sendPushToProfile(id, { title, body })),
+    );
+  } catch (err) {
+    console.error('Cardio follower notify failed:', err);
+  }
+}
 
 async function getProfile() {
   const cookieStore = await cookies();
@@ -52,7 +114,13 @@ async function getLatestWeightKg(profileId: string): Promise<number> {
 
 export async function importGpxActivity(
   gpxText: string,
-  opts?: { title?: string; intensityZone?: string; trainingState?: string },
+  opts?: {
+    title?: string;
+    intensityZone?: string;
+    trainingState?: string;
+    visibility?: 'PRIVATE' | 'FOLLOWERS';
+    shareRoute?: boolean;
+  },
 ) {
   try {
     const profile = await getProfile();
@@ -76,6 +144,8 @@ export async function importGpxActivity(
     const state = opts?.trainingState && VALID_STATES.has(opts.trainingState.toUpperCase())
       ? opts.trainingState.toUpperCase()
       : 'NORMAL';
+    const visibility = normalizeVis(opts?.visibility);
+    const shareRoute = visibility === 'FOLLOWERS' ? Boolean(opts?.shareRoute) : false;
 
     const activity = await prisma.cardioActivity.upsert({
       where: {
@@ -104,6 +174,8 @@ export async function importGpxActivity(
         maxHeartRate: parsed.maxHeartRate,
         intensityZone: zone,
         trainingState: state,
+        visibility,
+        shareRoute,
         splitsJson: parsed.splits as unknown as Prisma.InputJsonValue,
         segmentsJson: parsed.segments as unknown as Prisma.InputJsonValue,
         routeJson: parsed.route as unknown as Prisma.InputJsonValue,
@@ -131,6 +203,8 @@ export async function importGpxActivity(
         maxHeartRate: parsed.maxHeartRate,
         intensityZone: zone,
         trainingState: state,
+        visibility,
+        shareRoute,
         splitsJson: parsed.splits as unknown as Prisma.InputJsonValue,
         segmentsJson: parsed.segments as unknown as Prisma.InputJsonValue,
         routeJson: parsed.route as unknown as Prisma.InputJsonValue,
@@ -138,10 +212,13 @@ export async function importGpxActivity(
       },
     });
 
+    await notifyFollowersOfCardio(profile, activity);
+
     revalidatePath('/cardio');
     revalidatePath('/history');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
+    revalidatePath('/following');
 
     const miles = formatMiles(parsed.distanceMeters) ?? '0.00 mi';
     const pace = formatPacePerMile(parsed.distanceMeters, parsed.movingSecs);
@@ -165,6 +242,7 @@ export async function logManualCardio(input: {
   trainingState?: string;
   rpe?: number | null;
   notes?: string;
+  visibility?: 'PRIVATE' | 'FOLLOWERS';
   segments: Array<{
     type: RunSegmentType;
     label?: string;
@@ -264,15 +342,20 @@ export async function logManualCardio(input: {
         trainingState: state,
         rpe,
         notes: input.notes?.trim() || null,
+        visibility: normalizeVis(input.visibility),
+        shareRoute: false,
         segmentsJson: builtSegments as unknown as Prisma.InputJsonValue,
         source: 'manual',
       },
     });
 
+    await notifyFollowersOfCardio(profile, activity);
+
     revalidatePath('/cardio');
     revalidatePath('/history');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
+    revalidatePath('/following');
 
     return { success: true as const, activityId: activity.id };
   } catch (error) {
@@ -289,6 +372,8 @@ export async function updateCardioActivity(
     trainingState?: string;
     rpe?: number | null;
     notes?: string | null;
+    visibility?: 'PRIVATE' | 'FOLLOWERS';
+    shareRoute?: boolean;
   },
 ) {
   try {
@@ -327,6 +412,13 @@ export async function updateCardioActivity(
       const n = patch.notes?.trim() ?? '';
       data.notes = n.length > 0 ? n : null;
     }
+    if (patch.visibility !== undefined) {
+      data.visibility = normalizeVis(patch.visibility);
+      if (data.visibility === 'PRIVATE') data.shareRoute = false;
+    }
+    if (patch.shareRoute !== undefined) {
+      data.shareRoute = Boolean(patch.shareRoute);
+    }
 
     await prisma.cardioActivity.update({
       where: { id: activityId },
@@ -338,6 +430,7 @@ export async function updateCardioActivity(
     revalidatePath('/history');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
+    revalidatePath('/following');
 
     return { success: true as const };
   } catch (error) {
@@ -403,6 +496,8 @@ export async function saveLiveRunActivity(input: {
   omitRoute?: boolean;
   encryptedRoute?: EncryptedRouteEnvelope | null;
   cardioRoutineId?: string | null;
+  visibility?: 'PRIVATE' | 'FOLLOWERS';
+  shareRoute?: boolean;
 }) {
   try {
     const profile = await getProfile();
@@ -459,6 +554,12 @@ export async function saveLiveRunActivity(input: {
       if (r && r.profileId === profile.id) validRoutineId = input.cardioRoutineId;
     }
 
+    const visibility = normalizeVis(input.visibility);
+    const shareRoute =
+      visibility === 'FOLLOWERS' && !input.omitRoute && !input.encryptedRoute
+        ? Boolean(input.shareRoute)
+        : false;
+
     const activity = await prisma.cardioActivity.upsert({
       where: {
         profileId_externalId: {
@@ -488,6 +589,8 @@ export async function saveLiveRunActivity(input: {
         trainingState: state,
         rpe,
         notes: input.notes?.trim() || null,
+        visibility,
+        shareRoute,
         splitsJson: analyzed.splits as unknown as Prisma.InputJsonValue,
         segmentsJson: analyzed.segments as unknown as Prisma.InputJsonValue,
         routeJson: routeValue,
@@ -518,6 +621,8 @@ export async function saveLiveRunActivity(input: {
         trainingState: state,
         rpe,
         notes: input.notes?.trim() || null,
+        visibility,
+        shareRoute,
         splitsJson: analyzed.splits as unknown as Prisma.InputJsonValue,
         segmentsJson: analyzed.segments as unknown as Prisma.InputJsonValue,
         routeJson: routeValue,
@@ -526,10 +631,13 @@ export async function saveLiveRunActivity(input: {
       },
     });
 
+    await notifyFollowersOfCardio(profile, activity);
+
     revalidatePath('/cardio');
     revalidatePath('/history');
     revalidatePath('/calendar');
     revalidatePath('/dashboard');
+    revalidatePath('/following');
 
     return { success: true as const, activityId: activity.id };
   } catch (error) {

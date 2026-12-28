@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { updateCardioActivity, deleteCardioActivityAction } from '../../actions/cardio';
@@ -18,6 +19,20 @@ import {
   type RunSpikeRisk,
   type VdotZones,
 } from '../../../lib/runningMath';
+import {
+  computeNegativeSplit,
+  computeSubSplits,
+  type BestEffortMedal,
+} from '../../../lib/runningProgression';
+
+const InteractiveRunMap = dynamic(() => import('./InteractiveRunMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-72 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-xs text-zinc-500">
+      Loading interactive GPS map…
+    </div>
+  ),
+});
 
 type ActivityDetail = {
   id: string;
@@ -41,6 +56,8 @@ type ActivityDetail = {
   trainingState: string;
   rpe: number | null;
   notes: string | null;
+  visibility: 'PRIVATE' | 'FOLLOWERS';
+  shareRoute: boolean;
   source: string | null;
   splits: MileSplit[];
   segments: RunSegment[];
@@ -152,12 +169,14 @@ export default function RunDetailClient({
   priorMaxMeters,
   vdotScore,
   vdotZones,
+  medals = [],
 }: {
   activity: ActivityDetail;
   spike: { spikePct: number | null; risk: RunSpikeRisk } | null;
   priorMaxMeters: number;
   vdotScore: number | null;
   vdotZones: VdotZones | null;
+  medals?: BestEffortMedal[];
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(activity.title ?? formatSportLabel(activity.sportType));
@@ -165,6 +184,9 @@ export default function RunDetailClient({
   const [trainingState, setTrainingState] = useState(activity.trainingState || 'NORMAL');
   const [rpe, setRpe] = useState(activity.rpe != null ? String(activity.rpe) : '');
   const [notes, setNotes] = useState(activity.notes ?? '');
+  const [visibility, setVisibility] = useState<'PRIVATE' | 'FOLLOWERS'>(activity.visibility);
+  const [shareRoute, setShareRoute] = useState<boolean>(activity.shareRoute);
+  const [splitInterval, setSplitInterval] = useState<'1' | '0.5'>('1');
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -174,6 +196,14 @@ export default function RunDetailClient({
   const [unlockedRoute, setUnlockedRoute] = useState<RoutePoint[] | null>(null);
 
   const displayRoute = unlockedRoute ?? activity.route;
+  const negSplit = useMemo(() => computeNegativeSplit(activity.splits), [activity.splits]);
+  const halfMileSplits = useMemo(
+    () => (displayRoute.length >= 2 ? computeSubSplits(displayRoute, 0.5) : []),
+    [displayRoute],
+  );
+  const halfSplitPaces = halfMileSplits.map((s) => s.paceSecsPerMi).filter((p) => p > 0);
+  const halfFastest = halfSplitPaces.length > 0 ? Math.min(...halfSplitPaces) : 0;
+  const halfSlowest = halfSplitPaces.length > 0 ? Math.max(...halfSplitPaces) : 0;
 
   async function handleUnlockRoute(e: React.FormEvent) {
     e.preventDefault();
@@ -236,6 +266,8 @@ export default function RunDetailClient({
       trainingState,
       rpe: rpe ? Number(rpe) : null,
       notes: notes || null,
+      visibility,
+      shareRoute,
     });
     setSaving(false);
     if (!res.success) {
@@ -458,8 +490,33 @@ export default function RunDetailClient({
           {unlockErr && <p className="text-xs text-red-400">{unlockErr}</p>}
         </section>
       ) : displayRoute.length >= 2 ? (
-        <RouteMapSvg route={displayRoute} />
+        <InteractiveRunMap route={displayRoute} />
       ) : null}
+
+      {/* Best Efforts & Achievements */}
+      {medals.length > 0 && (
+        <section className="rounded-xl border border-amber-700/50 bg-amber-950/15 p-5 space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-amber-300">
+            Best Efforts &amp; Achievements
+          </h2>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {medals.map((m) => (
+              <div
+                key={m.key}
+                className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900/90 px-3.5 py-2.5"
+              >
+                <div>
+                  <p className="text-xs text-zinc-400">
+                    {m.rank === 1 ? '🥇 PR' : m.rank === 2 ? '🥈 2nd Best' : '🥉 3rd Best'} · {m.label}
+                  </p>
+                  <p className="text-base font-bold text-white">{formatHMS(m.timeSecs)}</p>
+                </div>
+                <span className="text-xs text-sky-400">{formatPaceSecs(m.paceSecsPerMi)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Segments / Split-Run Breakdown */}
       {activity.segments.length >= 1 && (
@@ -530,57 +587,143 @@ export default function RunDetailClient({
         </section>
       )}
 
-      {/* Mile-by-Mile Splits */}
-      {activity.splits.length > 0 && (
+      {/* Mile / Half-Mile Splits */}
+      {(activity.splits.length > 0 || halfMileSplits.length > 0) && (
         <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-3">
-          <h2 className="text-lg font-semibold text-white">Mile Splits</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-white">Splits</h2>
+            {halfMileSplits.length > 0 && (
+              <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSplitInterval('1')}
+                  className={`rounded px-2.5 py-1 font-medium ${splitInterval === '1' ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+                >
+                  1 Mile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSplitInterval('0.5')}
+                  className={`rounded px-2.5 py-1 font-medium ${splitInterval === '0.5' ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+                >
+                  0.5 Mile
+                </button>
+              </div>
+            )}
+          </div>
+
+          {negSplit && (
+            <div className={`rounded-lg border px-3 py-2 text-xs ${
+              negSplit.isNegativeSplit
+                ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-200'
+                : 'border-zinc-800 bg-zinc-950/60 text-zinc-400'
+            }`}>
+              {negSplit.isNegativeSplit ? (
+                <>
+                  <strong>⚡ Negative Split</strong> — 2nd half {formatHMS(Math.abs(negSplit.diffSecs))}/mi faster ({formatPaceSecs(negSplit.firstHalfPace)} → {formatPaceSecs(negSplit.secondHalfPace)})
+                </>
+              ) : (
+                <>
+                  Split balance: 1st half {formatPaceSecs(negSplit.firstHalfPace)} · 2nd half {formatPaceSecs(negSplit.secondHalfPace)}
+                </>
+              )}
+            </div>
+          )}
+
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-800 text-left text-xs text-zinc-500">
-                  <th className="py-2 pr-3">Mile</th>
-                  <th className="py-2 pr-3 text-right">Pace</th>
-                  <th className="py-2 pr-3 text-right">GAP</th>
-                  <th className="py-2 pr-3 text-right">Elev</th>
-                  <th className="py-2 w-40">Relative</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800/70">
-                {activity.splits.map((sp) => {
-                  const isFastest = !sp.isPartial && sp.paceSecsPerMi === fastestPace && splitPaces.length > 1;
-                  const range = Math.max(1, slowestPace - fastestPace);
-                  // Faster splits draw a longer bar
-                  const barPct = slowestPace > fastestPace
-                    ? 40 + ((slowestPace - sp.paceSecsPerMi) / range) * 60
-                    : 75;
-                  const elevFt = metersToFeet(sp.elevDeltaM);
-                  return (
-                    <tr key={sp.mile}>
-                      <td className="py-2 pr-3 font-medium text-white">
-                        {sp.isPartial ? `${sp.mile} (part · ${metersToMiles(sp.distanceM).toFixed(2)} mi)` : sp.mile}
-                      </td>
-                      <td className={`py-2 pr-3 text-right font-semibold ${isFastest ? 'text-emerald-400' : 'text-white'}`}>
-                        {formatPaceSecs(sp.paceSecsPerMi)}
-                      </td>
-                      <td className="py-2 pr-3 text-right text-sky-400">
-                        {formatPaceSecs(sp.gapSecsPerMi) ?? '—'}
-                      </td>
-                      <td className="py-2 pr-3 text-right text-zinc-400">
-                        {elevFt > 0 ? `+${elevFt}` : elevFt} ft
-                      </td>
-                      <td className="py-2">
-                        <div className="h-2.5 w-full rounded bg-zinc-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded ${isFastest ? 'bg-emerald-500' : 'bg-rose-500/80'}`}
-                            style={{ width: `${Math.max(20, Math.min(100, barPct))}%` }}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            {splitInterval === '0.5' && halfMileSplits.length > 0 ? (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-800 text-left text-xs text-zinc-500">
+                    <th className="py-2 pr-3">Split</th>
+                    <th className="py-2 pr-3 text-right">Pace</th>
+                    <th className="py-2 pr-3 text-right">Time</th>
+                    <th className="py-2 pr-3 text-right">Elev</th>
+                    <th className="py-2 w-40">Relative</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/70">
+                  {halfMileSplits.map((sp) => {
+                    const isFastest = !sp.isPartial && sp.paceSecsPerMi === halfFastest && halfSplitPaces.length > 1;
+                    const range = Math.max(1, halfSlowest - halfFastest);
+                    const barPct = halfSlowest > halfFastest
+                      ? 40 + ((halfSlowest - sp.paceSecsPerMi) / range) * 60
+                      : 75;
+                    const elevFt = metersToFeet(sp.elevDeltaM);
+                    return (
+                      <tr key={sp.index}>
+                        <td className="py-2 pr-3 font-medium text-white">
+                          {sp.isPartial ? `${sp.label} (part)` : sp.label}
+                        </td>
+                        <td className={`py-2 pr-3 text-right font-semibold ${isFastest ? 'text-emerald-400' : 'text-white'}`}>
+                          {formatPaceSecs(sp.paceSecsPerMi)}
+                        </td>
+                        <td className="py-2 pr-3 text-right text-zinc-300">
+                          {formatHMS(sp.movingSecs)}
+                        </td>
+                        <td className="py-2 pr-3 text-right text-zinc-400">
+                          {elevFt > 0 ? `+${elevFt}` : elevFt} ft
+                        </td>
+                        <td className="py-2">
+                          <div className="h-2.5 w-full rounded bg-zinc-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded ${isFastest ? 'bg-emerald-500' : 'bg-rose-500/80'}`}
+                              style={{ width: `${Math.max(20, Math.min(100, barPct))}%` }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-800 text-left text-xs text-zinc-500">
+                    <th className="py-2 pr-3">Mile</th>
+                    <th className="py-2 pr-3 text-right">Pace</th>
+                    <th className="py-2 pr-3 text-right">GAP</th>
+                    <th className="py-2 pr-3 text-right">Elev</th>
+                    <th className="py-2 w-40">Relative</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/70">
+                  {activity.splits.map((sp) => {
+                    const isFastest = !sp.isPartial && sp.paceSecsPerMi === fastestPace && splitPaces.length > 1;
+                    const range = Math.max(1, slowestPace - fastestPace);
+                    const barPct = slowestPace > fastestPace
+                      ? 40 + ((slowestPace - sp.paceSecsPerMi) / range) * 60
+                      : 75;
+                    const elevFt = metersToFeet(sp.elevDeltaM);
+                    return (
+                      <tr key={sp.mile}>
+                        <td className="py-2 pr-3 font-medium text-white">
+                          {sp.isPartial ? `${sp.mile} (part · ${metersToMiles(sp.distanceM).toFixed(2)} mi)` : sp.mile}
+                        </td>
+                        <td className={`py-2 pr-3 text-right font-semibold ${isFastest ? 'text-emerald-400' : 'text-white'}`}>
+                          {formatPaceSecs(sp.paceSecsPerMi)}
+                        </td>
+                        <td className="py-2 pr-3 text-right text-sky-400">
+                          {formatPaceSecs(sp.gapSecsPerMi) ?? '—'}
+                        </td>
+                        <td className="py-2 pr-3 text-right text-zinc-400">
+                          {elevFt > 0 ? `+${elevFt}` : elevFt} ft
+                        </td>
+                        <td className="py-2">
+                          <div className="h-2.5 w-full rounded bg-zinc-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded ${isFastest ? 'bg-emerald-500' : 'bg-rose-500/80'}`}
+                              style={{ width: `${Math.max(20, Math.min(100, barPct))}%` }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </section>
       )}
@@ -648,6 +791,31 @@ export default function RunDetailClient({
               placeholder="How did your legs feel? Weather, shoes, fueling…"
               className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
             />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 border-t border-zinc-800 pt-3 text-sm text-zinc-300">
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Visibility</label>
+              <select
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value as 'PRIVATE' | 'FOLLOWERS')}
+                className="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-white"
+              >
+                <option value="PRIVATE">Private (only you)</option>
+                <option value="FOLLOWERS">Followers</option>
+              </select>
+            </div>
+            {visibility === 'FOLLOWERS' && (
+              <label className="flex items-center gap-2 pt-4 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shareRoute}
+                  onChange={(e) => setShareRoute(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                Include GPS map when shared
+              </label>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
