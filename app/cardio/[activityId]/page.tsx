@@ -11,6 +11,7 @@ import {
   type RoutePoint,
   type RunSegment,
 } from '../../../lib/runningMath';
+import { isEncryptedRoute } from '../../../lib/routeCrypto';
 import RunDetailClient from './RunDetailClient';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +70,7 @@ export default async function CardioDetailPage({
 
   const splits = Array.isArray(activity.splitsJson) ? (activity.splitsJson as MileSplit[]) : [];
   const segments = Array.isArray(activity.segmentsJson) ? (activity.segmentsJson as RunSegment[]) : [];
+  const encryptedRoute = isEncryptedRoute(activity.routeJson) ? activity.routeJson : null;
   const route = Array.isArray(activity.routeJson) ? (activity.routeJson as RoutePoint[]) : [];
 
   return (
@@ -101,6 +103,7 @@ export default async function CardioDetailPage({
             splits,
             segments,
             route,
+            encryptedRoute,
           }}
           spike={spike}
           priorMaxMeters={cap.maxSingleRunMeters}

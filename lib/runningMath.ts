@@ -500,6 +500,193 @@ export function analyzeGpsTrack(
   };
 }
 
+export type TypedGpsSegment = {
+  type: RunSegmentType;
+  label?: string;
+  points: GpsPoint[];
+};
+
+/**
+ * Trims points within `trimMeters` cumulative distance from start and end.
+ * Used strictly for stored route map privacy (never affects run distance/splits/calories).
+ */
+export function trimRouteEnds(points: GpsPoint[], trimMeters: number): GpsPoint[] {
+  if (!Number.isFinite(trimMeters) || trimMeters <= 0) return points;
+  if (points.length < 2) return [];
+
+  const cum: number[] = [0];
+  for (let i = 1; i < points.length; i++) {
+    cum.push(cum[i - 1] + haversineMeters(points[i - 1].lat, points[i - 1].lon, points[i].lat, points[i].lon));
+  }
+  const total = cum[cum.length - 1];
+  if (total <= trimMeters * 2) return [];
+
+  let startIdx = 0;
+  while (startIdx < cum.length && cum[startIdx] < trimMeters) startIdx++;
+
+  let endIdx = cum.length - 1;
+  while (endIdx > startIdx && total - cum[endIdx] < trimMeters) endIdx--;
+
+  const sliced = points.slice(startIdx, endIdx + 1);
+  return sliced.length >= 2 ? sliced : [];
+}
+
+/**
+ * Analyzes live-tracked typed segments (WARMUP / WORK / RECOVERY / COOLDOWN).
+ * Working totals & splits reflect WORK segments only (falling back to all if no WORK points),
+ * while netCalories, elevation, HR, and route cover the full session.
+ */
+export function analyzeTypedGpsSegments(
+  segments: TypedGpsSegment[],
+  opts?: {
+    weightKg?: number;
+    pauseSpeedMps?: number;
+    pauseGapSecs?: number;
+    trimRouteEndsMeters?: number;
+  },
+): AnalyzedTrack {
+  const weightKg = opts?.weightKg && opts.weightKg > 0 ? opts.weightKg : 75;
+  const pauseSpeedMps = opts?.pauseSpeedMps ?? 0.6;
+  const pauseGapSecs = opts?.pauseGapSecs ?? 15;
+  const trimMeters = opts?.trimRouteEndsMeters ?? 0;
+
+  const usable = segments
+    .map((seg) => ({
+      ...seg,
+      points: [...seg.points].sort((a, b) => a.timeMs - b.timeMs),
+    }))
+    .filter((seg) => seg.points.length >= 2);
+
+  if (usable.length === 0) {
+    throw new Error('Live run must contain at least 2 valid GPS points.');
+  }
+
+  const allPoints: GpsPoint[] = [];
+  const allSteps: ProcessedStep[] = [];
+  const workSteps: ProcessedStep[] = [];
+  const parsedSegments: RunSegment[] = [];
+
+  let totalDist = 0;
+  let totalMoving = 0;
+  let totalGapDist = 0;
+  let totalGain = 0;
+  let totalLoss = 0;
+  let totalKcal = 0;
+
+  let workDist = 0;
+  let workMoving = 0;
+  let workGapDist = 0;
+  let hasWorkSeg = false;
+
+  for (let i = 0; i < usable.length; i++) {
+    const seg = usable[i];
+    allPoints.push(...seg.points);
+    const segSteps = computeSteps(seg.points, weightKg, pauseSpeedMps, pauseGapSecs);
+    allSteps.push(...segSteps);
+
+    let segDist = 0;
+    let segMoving = 0;
+    let segGap = 0;
+    let segGain = 0;
+    let segLoss = 0;
+    let segKcal = 0;
+    for (const s of segSteps) {
+      segDist += s.dist;
+      segMoving += s.dt;
+      segGap += s.gapDist;
+      segGain += s.gain;
+      segLoss += s.loss;
+      segKcal += s.kcal;
+    }
+
+    const segElapsed = Math.max(
+      Math.round(segMoving),
+      Math.round((seg.points[seg.points.length - 1].timeMs - seg.points[0].timeMs) / 1000),
+    );
+    const segPace = segDist >= 10 && segMoving > 0 ? Math.round((segMoving / segDist) * METERS_PER_MILE) : null;
+    const segGapPace = segGap >= 10 && segMoving > 0 ? Math.round((segMoving / segGap) * METERS_PER_MILE) : null;
+
+    const defaultLabel =
+      seg.type === 'WARMUP'
+        ? 'Warm-up'
+        : seg.type === 'COOLDOWN'
+          ? 'Cool-down'
+          : seg.type === 'RECOVERY'
+            ? 'Recovery'
+            : `Leg ${parsedSegments.filter((x) => x.type === 'WORK').length + 1}`;
+
+    parsedSegments.push({
+      type: seg.type,
+      label: seg.label?.trim() || defaultLabel,
+      distanceM: Math.round(segDist * 10) / 10,
+      movingSecs: Math.round(segMoving),
+      elapsedSecs: segElapsed,
+      paceSecsPerMi: segPace,
+      gapSecsPerMi: segGapPace,
+      elevGainM: Math.round(segGain * 10) / 10,
+      splits: buildSplitsFromSteps(segSteps),
+    });
+
+    totalDist += segDist;
+    totalMoving += segMoving;
+    totalGapDist += segGap;
+    totalGain += segGain;
+    totalLoss += segLoss;
+    totalKcal += segKcal;
+
+    if (seg.type === 'WORK') {
+      hasWorkSeg = true;
+      workDist += segDist;
+      workMoving += segMoving;
+      workGapDist += segGap;
+      workSteps.push(...segSteps);
+    }
+  }
+
+  const useWorkBasis = hasWorkSeg && (workDist > 0 || workMoving > 0);
+  const basisDist = useWorkBasis ? workDist : totalDist;
+  const basisMoving = useWorkBasis ? workMoving : totalMoving;
+  const basisGap = useWorkBasis ? workGapDist : totalGapDist;
+  const basisSteps = useWorkBasis ? workSteps : allSteps;
+
+  const startedAt = new Date(usable[0].points[0].timeMs);
+  const lastSeg = usable[usable.length - 1];
+  const endedAt = new Date(lastSeg.points[lastSeg.points.length - 1].timeMs);
+
+  const movingSecs = Math.max(1, Math.round(basisMoving));
+  const elapsedSecs = Math.max(movingSecs, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000));
+  const avgPaceSecsPerMi = basisDist >= 10 ? Math.round((movingSecs / basisDist) * METERS_PER_MILE) : null;
+  const gapSecsPerMi = basisGap >= 10 ? Math.round((movingSecs / basisGap) * METERS_PER_MILE) : null;
+
+  const hrValues = allPoints
+    .map((p) => p.hr)
+    .filter((h): h is number => h != null && Number.isFinite(h) && h > 0);
+  const avgHeartRate = hrValues.length > 0
+    ? Math.round(hrValues.reduce((sum, h) => sum + h, 0) / hrValues.length)
+    : null;
+  const maxHeartRate = hrValues.length > 0 ? Math.round(Math.max(...hrValues)) : null;
+
+  const routeSource = trimMeters > 0 ? trimRouteEnds(allPoints, trimMeters) : allPoints;
+
+  return {
+    distanceMeters: Math.round(basisDist * 10) / 10,
+    movingSecs,
+    elapsedSecs,
+    avgPaceSecsPerMi,
+    gapSecsPerMi,
+    elevationGainM: Math.round(totalGain * 10) / 10,
+    elevationLossM: Math.round(totalLoss * 10) / 10,
+    netCalories: Math.round(totalKcal),
+    avgHeartRate,
+    maxHeartRate,
+    splits: buildSplitsFromSteps(basisSteps),
+    segments: parsedSegments,
+    route: simplifyRoute(routeSource, 220),
+    startedAt,
+    endedAt,
+  };
+}
+
 export function formatPaceSecs(secsPerMi: number | null | undefined): string | null {
   if (secsPerMi == null || !Number.isFinite(secsPerMi) || secsPerMi <= 0) return null;
   const rounded = Math.round(secsPerMi);

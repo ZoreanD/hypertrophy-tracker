@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { importGpxActivity, logManualCardio } from '../actions/cardio';
@@ -96,6 +96,21 @@ export default function CardioHubClient({
     { type: 'WORK', label: 'Working Run', distanceMiles: '3.0', minutes: '27', seconds: '00' },
   ]);
   const [savingManual, setSavingManual] = useState(false);
+  const [hasActiveLiveRun, setHasActiveLiveRun] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('zh-active-run-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { status?: string };
+        if (parsed?.status && parsed.status !== 'idle') {
+          setHasActiveLiveRun(true);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   async function handleGpxChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -183,6 +198,16 @@ export default function CardioHubClient({
 
   return (
     <div className="space-y-8">
+      {hasActiveLiveRun && (
+        <Link
+          href="/cardio/live"
+          className="flex items-center justify-between rounded-xl border border-emerald-600/80 bg-emerald-950/40 px-4 py-3 text-sm font-semibold text-emerald-200 hover:bg-emerald-950/70 transition"
+        >
+          <span>🟢 Live run in progress — Resume</span>
+          <span>→</span>
+        </Link>
+      )}
+
       {/* Stats Strip */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-5">
@@ -255,6 +280,12 @@ export default function CardioHubClient({
       <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/cardio/live"
+              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 transition"
+            >
+              + Start Live Run
+            </Link>
             <select
               value={gpxZone}
               onChange={(e) => setGpxZone(e.target.value)}

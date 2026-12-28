@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { updateCardioActivity, deleteCardioActivityAction } from '../../actions/cardio';
 import { formatSportLabel, formatMiles } from '../../../lib/healthConnect';
+import { decryptRoute, type EncryptedRouteEnvelope } from '../../../lib/routeCrypto';
+import { buildGpxXml } from '../../../lib/gpx';
 import {
   formatHMS,
   formatPaceSecs,
@@ -43,6 +45,7 @@ type ActivityDetail = {
   splits: MileSplit[];
   segments: RunSegment[];
   route: RoutePoint[];
+  encryptedRoute: EncryptedRouteEnvelope | null;
 };
 
 const ZONE_OPTIONS = [
@@ -165,6 +168,46 @@ export default function RunDetailClient({
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [unlockPass, setUnlockPass] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockErr, setUnlockErr] = useState<string | null>(null);
+  const [unlockedRoute, setUnlockedRoute] = useState<RoutePoint[] | null>(null);
+
+  const displayRoute = unlockedRoute ?? activity.route;
+
+  async function handleUnlockRoute(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activity.encryptedRoute) return;
+    setUnlocking(true);
+    setUnlockErr(null);
+    try {
+      const pts = await decryptRoute(activity.encryptedRoute, unlockPass);
+      setUnlockedRoute(pts);
+    } catch {
+      setUnlockErr('Incorrect passphrase — could not decrypt route.');
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  function handleDownloadDecryptedGpx() {
+    if (!unlockedRoute || unlockedRoute.length === 0) return;
+    const xml = buildGpxXml({
+      title: activity.title,
+      sportType: activity.sportType,
+      startedAt: new Date(activity.startedAt),
+      routeJson: unlockedRoute,
+    });
+    const blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `run-${activity.date.slice(0, 10)}.gpx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
 
   const movingSecs = activity.movingSecs ?? activity.durationSecs;
   const elapsedSecs = activity.elapsedSecs ?? activity.durationSecs;
@@ -255,14 +298,22 @@ export default function RunDetailClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activity.route.length > 0 && (
+          {unlockedRoute && unlockedRoute.length > 0 ? (
+            <button
+              type="button"
+              onClick={handleDownloadDecryptedGpx}
+              className="rounded-md border border-emerald-700 px-3 py-1.5 text-sm font-semibold text-emerald-300 hover:bg-emerald-950/40"
+            >
+              Download .gpx
+            </button>
+          ) : activity.route.length > 0 ? (
             <a
               href={`/api/cardio/${activity.id}/gpx`}
               className="rounded-md border border-emerald-700 px-3 py-1.5 text-sm font-semibold text-emerald-300 hover:bg-emerald-950/40"
             >
               Download .gpx
             </a>
-          )}
+          ) : null}
           <button
             type="button"
             onClick={handleDelete}
@@ -376,8 +427,39 @@ export default function RunDetailClient({
         </section>
       )}
 
-      {/* Route Map */}
-      {activity.route.length >= 2 && <RouteMapSvg route={activity.route} />}
+      {/* Route Map (plaintext or AES-256-GCM encrypted) */}
+      {activity.encryptedRoute && !unlockedRoute ? (
+        <section className="rounded-xl border border-zinc-700 bg-zinc-900 p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-lg">🔒</span>
+            <div>
+              <h2 className="text-sm font-semibold text-white">Encrypted GPS Route (AES-256-GCM)</h2>
+              <p className="text-xs text-zinc-400">
+                Your route was encrypted on-device. Enter your passphrase to unlock the map and export GPX.
+              </p>
+            </div>
+          </div>
+          <form onSubmit={handleUnlockRoute} className="flex flex-wrap items-center gap-2">
+            <input
+              type="password"
+              value={unlockPass}
+              onChange={(e) => setUnlockPass(e.target.value)}
+              placeholder="Enter passphrase"
+              className="flex-1 min-w-[200px] rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+            />
+            <button
+              type="submit"
+              disabled={unlocking}
+              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {unlocking ? 'Unlocking…' : 'Unlock Map'}
+            </button>
+          </form>
+          {unlockErr && <p className="text-xs text-red-400">{unlockErr}</p>}
+        </section>
+      ) : displayRoute.length >= 2 ? (
+        <RouteMapSvg route={displayRoute} />
+      ) : null}
 
       {/* Segments / Split-Run Breakdown */}
       {activity.segments.length >= 1 && (

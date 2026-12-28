@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28-cardio-engine';
+export const CHANGELOG_VERSION = '2026.12.28-live-run';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-28',
+    title: 'Live In-App Run Tracker & encrypted routes',
+    body: 'Track runs privately right inside /cardio/live with warm-up/working/cool-down/split-leg controls, live GPS trail, rolling pace, voice mile callouts, AMOLED Pocket Mode, crash recovery, Hide-Home 200m route trimming, and optional client-side AES-256-GCM zero-knowledge route encryption.',
+    tag: 'new',
+  },
   {
     date: '2026-12-28',
     title: 'Cardio Hub, GPX import/export, mile splits & GAP',

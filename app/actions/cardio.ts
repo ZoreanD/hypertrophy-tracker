@@ -9,11 +9,14 @@ import { verifyToken } from '../../lib/auth';
 import { resolveTimeZone } from '../../lib/timezone';
 import { parseGpxXml } from '../../lib/gpx';
 import {
+  analyzeTypedGpsSegments,
   METERS_PER_MILE,
   minettiNetKcal,
+  type GpsPoint,
   type RunSegment,
   type RunSegmentType,
 } from '../../lib/runningMath';
+import { isEncryptedRoute, type EncryptedRouteEnvelope } from '../../lib/routeCrypto';
 import { formatMiles, formatPacePerMile, formatSportLabel } from '../../lib/healthConnect';
 
 const VALID_ZONES = new Set([
@@ -367,5 +370,159 @@ export async function deleteCardioActivityAction(activityId: string) {
   } catch (error) {
     console.error('deleteCardioActivityAction failed:', error);
     return { success: false as const, error: 'Failed to delete activity' };
+  }
+}
+
+function anchorCalendarDayUtc(d: Date, timeZone: string): Date {
+  try {
+    const dayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+    return new Date(`${dayStr}T12:00:00.000Z`);
+  } catch {
+    return new Date(`${d.toISOString().slice(0, 10)}T12:00:00.000Z`);
+  }
+}
+
+export async function saveLiveRunActivity(input: {
+  sportType: string;
+  title?: string;
+  intensityZone?: string;
+  trainingState?: string;
+  rpe?: number | null;
+  notes?: string;
+  typedSegments: Array<{
+    type: RunSegmentType;
+    label?: string;
+    points: GpsPoint[];
+  }>;
+  trimRouteEndsMeters?: number;
+  omitRoute?: boolean;
+  encryptedRoute?: EncryptedRouteEnvelope | null;
+}) {
+  try {
+    const profile = await getProfile();
+    if (!profile) return { success: false as const, error: 'Not authenticated' };
+
+    const validSegs = (input.typedSegments ?? [])
+      .map((s) => ({
+        type: (VALID_SEG_TYPES.has(s.type) ? s.type : 'WORK') as RunSegmentType,
+        label: s.label?.trim() || undefined,
+        points: Array.isArray(s.points) ? s.points : [],
+      }))
+      .filter((s) => s.points.length >= 2);
+
+    if (validSegs.length === 0) {
+      return { success: false as const, error: 'Not enough GPS points recorded to save this run.' };
+    }
+
+    const weightKg = await getLatestWeightKg(profile.id);
+    const timeZone = resolveTimeZone(profile.timezone);
+    const analyzed = analyzeTypedGpsSegments(validSegs, {
+      weightKg,
+      trimRouteEndsMeters: input.trimRouteEndsMeters && input.trimRouteEndsMeters > 0
+        ? Math.min(1000, Math.round(input.trimRouteEndsMeters))
+        : 0,
+    });
+
+    const routeValue: Prisma.InputJsonValue | typeof Prisma.JsonNull = input.omitRoute
+      ? Prisma.JsonNull
+      : input.encryptedRoute && isEncryptedRoute(input.encryptedRoute)
+        ? (input.encryptedRoute as unknown as Prisma.InputJsonValue)
+        : (analyzed.route as unknown as Prisma.InputJsonValue);
+
+    const sportType = (input.sportType || 'RUNNING').trim().toUpperCase();
+    const cleanTitle = input.title?.trim() || formatSportLabel(sportType);
+    const zone = input.intensityZone && VALID_ZONES.has(input.intensityZone.toUpperCase())
+      ? input.intensityZone.toUpperCase()
+      : null;
+    const state = input.trainingState && VALID_STATES.has(input.trainingState.toUpperCase())
+      ? input.trainingState.toUpperCase()
+      : 'NORMAL';
+    const rpe = input.rpe != null && Number.isFinite(input.rpe)
+      ? Math.max(1, Math.min(10, Number(input.rpe)))
+      : null;
+
+    const date = anchorCalendarDayUtc(analyzed.startedAt, timeZone);
+    const externalId = `live-${analyzed.startedAt.toISOString()}`;
+
+    const activity = await prisma.cardioActivity.upsert({
+      where: {
+        profileId_externalId: {
+          profileId: profile.id,
+          externalId,
+        },
+      },
+      update: {
+        sportType,
+        title: cleanTitle,
+        date,
+        startedAt: analyzed.startedAt,
+        endedAt: analyzed.endedAt,
+        durationSecs: analyzed.movingSecs,
+        movingSecs: analyzed.movingSecs,
+        elapsedSecs: analyzed.elapsedSecs,
+        distanceMeters: analyzed.distanceMeters,
+        avgPaceSecsPerMi: analyzed.avgPaceSecsPerMi,
+        gapSecsPerMi: analyzed.gapSecsPerMi,
+        netCalories: analyzed.netCalories,
+        activeCalories: analyzed.netCalories,
+        elevationGainM: analyzed.elevationGainM,
+        elevationLossM: analyzed.elevationLossM,
+        avgHeartRate: analyzed.avgHeartRate,
+        maxHeartRate: analyzed.maxHeartRate,
+        intensityZone: zone,
+        trainingState: state,
+        rpe,
+        notes: input.notes?.trim() || null,
+        splitsJson: analyzed.splits as unknown as Prisma.InputJsonValue,
+        segmentsJson: analyzed.segments as unknown as Prisma.InputJsonValue,
+        routeJson: routeValue,
+        source: 'live_tracker',
+      },
+      create: {
+        profileId: profile.id,
+        externalId,
+        sportType,
+        title: cleanTitle,
+        date,
+        startedAt: analyzed.startedAt,
+        endedAt: analyzed.endedAt,
+        durationSecs: analyzed.movingSecs,
+        movingSecs: analyzed.movingSecs,
+        elapsedSecs: analyzed.elapsedSecs,
+        distanceMeters: analyzed.distanceMeters,
+        avgPaceSecsPerMi: analyzed.avgPaceSecsPerMi,
+        gapSecsPerMi: analyzed.gapSecsPerMi,
+        netCalories: analyzed.netCalories,
+        activeCalories: analyzed.netCalories,
+        elevationGainM: analyzed.elevationGainM,
+        elevationLossM: analyzed.elevationLossM,
+        avgHeartRate: analyzed.avgHeartRate,
+        maxHeartRate: analyzed.maxHeartRate,
+        intensityZone: zone,
+        trainingState: state,
+        rpe,
+        notes: input.notes?.trim() || null,
+        splitsJson: analyzed.splits as unknown as Prisma.InputJsonValue,
+        segmentsJson: analyzed.segments as unknown as Prisma.InputJsonValue,
+        routeJson: routeValue,
+        source: 'live_tracker',
+      },
+    });
+
+    revalidatePath('/cardio');
+    revalidatePath('/history');
+    revalidatePath('/calendar');
+    revalidatePath('/dashboard');
+
+    return { success: true as const, activityId: activity.id };
+  } catch (error) {
+    console.error('saveLiveRunActivity failed:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to save live run';
+    return { success: false as const, error: msg };
   }
 }
