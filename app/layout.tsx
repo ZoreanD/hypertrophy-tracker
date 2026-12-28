@@ -2,6 +2,7 @@ import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { Cinzel } from 'next/font/google';
 import PushRegistrar from './components/PushRegistrar';
+import ThemeSync from './components/ThemeSync';
 
 // FFXIV-style engraved-caps display serif for headings (used only by the
 // ffxiv-* themes; exposed as a CSS variable).
@@ -42,7 +43,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={cinzel.variable}>
+    <html lang="en" className={cinzel.variable} suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="/icon-192.png" />
         <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png" />
@@ -53,6 +54,7 @@ export default function RootLayout({
         }} />
       </head>
       <body className="bg-zinc-950 text-white antialiased">
+        <ThemeSync />
         <PushRegistrar />
         {children}
         <script dangerouslySetInnerHTML={{

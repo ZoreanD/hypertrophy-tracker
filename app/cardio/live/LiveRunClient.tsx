@@ -991,6 +991,11 @@ export default function LiveRunClient({
         <p className={`rounded-full border px-3 py-1 text-xs ${gpsBadgeColor}`}>
           {gpsAccuracy != null ? `GPS locked ±${Math.round(gpsAccuracy)}m` : 'Acquiring GPS…'}
         </p>
+        {gpsError && (
+          <div className="rounded-md border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+            {gpsError}
+          </div>
+        )}
         <div className="flex gap-3 pt-2">
           <button
             type="button"
@@ -1177,6 +1182,12 @@ export default function LiveRunClient({
               Headphone audio cues
             </label>
           </div>
+
+          {gpsError && (
+            <div className="rounded-md border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+              {gpsError}
+            </div>
+          )}
 
           <div className="grid gap-3 pt-2 sm:grid-cols-2">
             <button

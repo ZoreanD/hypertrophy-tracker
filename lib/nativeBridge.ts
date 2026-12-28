@@ -14,7 +14,7 @@ export type ZoreanNativeBridge = {
   addListener(
     event: 'gpsFix' | 'gpsError',
     cb: (data: Record<string, unknown>) => void,
-  ): Promise<{ remove: () => Promise<void> }>;
+  ): { remove: () => Promise<void> } | Promise<{ remove: () => Promise<void> }>;
   startWorkoutBanner(opts: {
     focus: string;
     startedAtMs: number;
@@ -63,7 +63,7 @@ export async function ensureNativeRunPermissions(): Promise<boolean> {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.ensureRunPermissions !== 'function') return true;
   try {
-    const res = await bridge.ensureRunPermissions();
+    const res = await Promise.resolve(bridge.ensureRunPermissions());
     return Boolean(res?.granted);
   } catch {
     return false;
@@ -73,26 +73,38 @@ export async function ensureNativeRunPermissions(): Promise<boolean> {
 export function startNativeGpsRun(title: string, subtitle: string): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.startGpsRun({ title, subtitle }).catch(() => {});
+  try {
+    return Promise.resolve(bridge.startGpsRun({ title, subtitle })).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function updateNativeRunBanner(title: string, subtitle: string): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.updateRunBanner({ title, subtitle }).catch(() => {});
+  try {
+    return Promise.resolve(bridge.updateRunBanner({ title, subtitle })).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function stopNativeGpsRun(): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.stopGpsRun().catch(() => {});
+  try {
+    return Promise.resolve(bridge.stopGpsRun()).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export async function drainNativeGpsFixes(): Promise<GpsFix[]> {
   const bridge = getNativeBridge();
   if (!bridge) return [];
   try {
-    const res = await bridge.drainBufferedFixes();
+    const res = await Promise.resolve(bridge.drainBufferedFixes());
     return Array.isArray(res?.fixes) ? res.fixes : [];
   } catch {
     return [];
@@ -106,9 +118,13 @@ export function startNativeWorkoutBanner(
 ): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge
-    .startWorkoutBanner({ focus, startedAtMs, restEndTimeMs: restEndTimeMs ?? 0 })
-    .catch(() => {});
+  try {
+    return Promise.resolve(
+      bridge.startWorkoutBanner({ focus, startedAtMs, restEndTimeMs: restEndTimeMs ?? 0 }),
+    ).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function updateNativeWorkoutBanner(
@@ -118,15 +134,23 @@ export function updateNativeWorkoutBanner(
 ): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge
-    .updateWorkoutBanner({ focus, startedAtMs, restEndTimeMs: restEndTimeMs ?? 0 })
-    .catch(() => {});
+  try {
+    return Promise.resolve(
+      bridge.updateWorkoutBanner({ focus, startedAtMs, restEndTimeMs: restEndTimeMs ?? 0 }),
+    ).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function stopNativeWorkoutBanner(): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.stopWorkoutBanner().catch(() => {});
+  try {
+    return Promise.resolve(bridge.stopWorkoutBanner()).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function scheduleNativeRestAlarm(
@@ -136,13 +160,21 @@ export function scheduleNativeRestAlarm(
 ): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.scheduleRestAlarm({ fireAtMs, title, body }).catch(() => {});
+  try {
+    return Promise.resolve(bridge.scheduleRestAlarm({ fireAtMs, title, body })).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function cancelNativeRestAlarm(): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.cancelRestAlarm().catch(() => {});
+  try {
+    return Promise.resolve(bridge.cancelRestAlarm()).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function speakNativeAudioCue(
@@ -152,5 +184,9 @@ export function speakNativeAudioCue(
 ): Promise<void> {
   const bridge = getNativeBridge();
   if (!bridge) return Promise.resolve();
-  return bridge.speakCue({ text, tone, interrupt }).catch(() => {});
+  try {
+    return Promise.resolve(bridge.speakCue({ text, tone, interrupt })).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
 }

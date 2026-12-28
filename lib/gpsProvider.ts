@@ -34,52 +34,99 @@ export function getGpsProvider(): GpsProvider {
         let fixSub: { remove: () => Promise<void> } | null = null;
         let errSub: { remove: () => Promise<void> } | null = null;
 
-        bridge
-          .addListener('gpsFix', (data) => {
-            if (stopped) return;
-            const lat = Number(data.lat);
-            const lon = Number(data.lon);
-            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-            const acc = data.accuracy != null ? Number(data.accuracy) : null;
-            if (acc != null && Number.isFinite(acc) && acc > MAX_ACCEPTED_ACCURACY_METERS) return;
-            onFix({
-              lat,
-              lon,
-              ele: data.ele != null && Number.isFinite(Number(data.ele)) ? Number(data.ele) : null,
-              accuracy: acc != null && Number.isFinite(acc) ? acc : null,
-              speed: data.speed != null && Number.isFinite(Number(data.speed)) ? Number(data.speed) : null,
-              timeMs: Number(data.timeMs) || Date.now(),
-            });
-          })
-          .then((h) => {
-            if (stopped) h.remove().catch(() => {});
-            else fixSub = h;
-          })
-          .catch(() => {});
+        // In Capacitor 7 Android, Plugins.<Name>.addListener returns { remove }
+        // synchronously (NOT a Promise). Wrap with Promise.resolve so both sync
+        // native handles and async wrappers work without throwing.
+        try {
+          Promise.resolve(
+            bridge.addListener('gpsFix', (data) => {
+              if (stopped || !data || typeof data !== 'object') return;
+              const lat = Number(data.lat);
+              const lon = Number(data.lon);
+              if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+              const acc = data.accuracy != null ? Number(data.accuracy) : null;
+              if (acc != null && Number.isFinite(acc) && acc > MAX_ACCEPTED_ACCURACY_METERS) return;
+              onFix({
+                lat,
+                lon,
+                ele: data.ele != null && Number.isFinite(Number(data.ele)) ? Number(data.ele) : null,
+                accuracy: acc != null && Number.isFinite(acc) ? acc : null,
+                speed: data.speed != null && Number.isFinite(Number(data.speed)) ? Number(data.speed) : null,
+                timeMs: Number(data.timeMs) || Date.now(),
+              });
+            }),
+          )
+            .then((h) => {
+              if (stopped) {
+                try {
+                  Promise.resolve(h?.remove?.()).catch(() => {});
+                } catch {
+                  // ignore
+                }
+              } else if (h) {
+                fixSub = h;
+              }
+            })
+            .catch(() => {});
+        } catch (e) {
+          if (!stopped) onError(e instanceof Error ? e.message : 'Failed to listen for GPS fixes.');
+        }
 
-        bridge
-          .addListener('gpsError', (data) => {
-            if (stopped) return;
-            onError(typeof data.message === 'string' ? data.message : 'Unable to acquire GPS signal.');
-          })
-          .then((h) => {
-            if (stopped) h.remove().catch(() => {});
-            else errSub = h;
-          })
-          .catch(() => {});
+        try {
+          Promise.resolve(
+            bridge.addListener('gpsError', (data) => {
+              if (stopped) return;
+              const msg =
+                data && typeof data === 'object' && typeof data.message === 'string'
+                  ? data.message
+                  : 'Unable to acquire GPS signal.';
+              onError(msg);
+            }),
+          )
+            .then((h) => {
+              if (stopped) {
+                try {
+                  Promise.resolve(h?.remove?.()).catch(() => {});
+                } catch {
+                  // ignore
+                }
+              } else if (h) {
+                errSub = h;
+              }
+            })
+            .catch(() => {});
+        } catch {
+          // Non-fatal: GPS error listener failed to attach
+        }
 
-        bridge
-          .startGpsRun({ title: 'Run Active', subtitle: 'Tracking GPS…' })
-          .catch((e) => {
-            if (!stopped) onError(e instanceof Error ? e.message : 'Failed to start native GPS');
-          });
+        try {
+          Promise.resolve(bridge.startGpsRun({ title: 'Run Active', subtitle: 'Tracking GPS…' })).catch(
+            (e) => {
+              if (!stopped) onError(e instanceof Error ? e.message : 'Failed to start native GPS');
+            },
+          );
+        } catch (e) {
+          if (!stopped) onError(e instanceof Error ? e.message : 'Failed to start native GPS');
+        }
 
         return {
           stop: () => {
             stopped = true;
-            fixSub?.remove().catch(() => {});
-            errSub?.remove().catch(() => {});
-            bridge.stopGpsRun().catch(() => {});
+            try {
+              Promise.resolve(fixSub?.remove?.()).catch(() => {});
+            } catch {
+              // ignore
+            }
+            try {
+              Promise.resolve(errSub?.remove?.()).catch(() => {});
+            } catch {
+              // ignore
+            }
+            try {
+              Promise.resolve(bridge.stopGpsRun()).catch(() => {});
+            } catch {
+              // ignore
+            }
           },
         };
       },
