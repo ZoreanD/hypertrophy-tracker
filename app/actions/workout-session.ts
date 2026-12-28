@@ -900,3 +900,77 @@ export async function getSubstituteExercises(
     return { success: true, substitutes: [] };
   }
 }
+
+export async function shareWorkoutWithFollowers(workoutId: string) {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get('auth_token')?.value;
+    if (!token) return { success: false as const, error: 'Not authenticated' };
+
+    const decoded = await verifyToken(token);
+    if (!decoded) return { success: false as const, error: 'Not authenticated' };
+
+    const profile = await prisma.profile.findUnique({
+      where: { userId: decoded.userId },
+      select: { id: true, userId: true },
+    });
+    if (!profile) return { success: false as const, error: 'Profile not found' };
+
+    const workout = await prisma.workout.findUnique({
+      where: { id: workoutId },
+      select: {
+        id: true,
+        profileId: true,
+        focus: true,
+        durationMins: true,
+        visibility: true,
+        sets: { where: { isWarmup: false }, select: { side: true } },
+      },
+    });
+    if (!workout || workout.profileId !== profile.id) {
+      return { success: false as const, error: 'Workout not found' };
+    }
+    if (workout.visibility === 'FOLLOWERS') {
+      return { success: true as const, alreadyShared: true };
+    }
+
+    await prisma.workout.update({
+      where: { id: workoutId },
+      data: { visibility: 'FOLLOWERS' },
+    });
+
+    // Notify followers who explicitly opted in to ad-hoc lift notifications.
+    try {
+      const followers = await prisma.follow.findMany({
+        where: { followingId: profile.id, notifyAdHocLifts: true },
+        select: { followerId: true },
+      });
+      if (followers.length > 0) {
+        const owner = await prisma.user.findUnique({
+          where: { id: profile.userId },
+          select: { username: true },
+        });
+        const totalSets = countWorkingSets(workout.sets);
+        const { sendPushToProfile } = await import('../../lib/push');
+        await Promise.all(
+          followers.map((f) =>
+            sendPushToProfile(f.followerId, {
+              title: `@${owner?.username ?? 'A lifter'} finished an ad-hoc ${workout.focus} workout`,
+              body: `${totalSets} working sets · ${workout.durationMins} mins`,
+            }),
+          ),
+        );
+      }
+    } catch (notifyErr) {
+      console.error('Ad-hoc lift notify failed:', notifyErr);
+    }
+
+    const { revalidatePath: revalidate } = await import('next/cache');
+    revalidate('/following');
+    revalidate('/dashboard');
+    return { success: true as const, alreadyShared: false };
+  } catch (error) {
+    console.error('shareWorkoutWithFollowers failed:', error);
+    return { success: false as const, error: 'Failed to share workout' };
+  }
+}

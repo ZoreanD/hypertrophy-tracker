@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { followUser, unfollowUser } from '../../actions/social';
+import { followUser, unfollowUser, setFollowAdHocNotifications } from '../../actions/social';
 import { cloneCardioRoutine, setCardioRoutineSubscription } from '../../actions/cardio-goals';
 import { formatCardioDuration, formatMiles, formatSportLabel } from '../../../lib/cardioFormat';
 import { formatPaceSecs } from '../../../lib/runningMath';
@@ -39,21 +39,34 @@ type SharedRun = {
   intensityZone: string | null;
 };
 
+type SharedLift = {
+  id: string;
+  focus: string;
+  date: string;
+  durationMins: number;
+  setCount: number;
+};
+
 type Profile = {
   username: string;
   profileId: string;
   isMe: boolean;
   isFollowing: boolean;
+  notifyAdHocLifts?: boolean;
+  notifyAdHocRuns?: boolean;
   followerCount: number;
   followingCount: number;
   routines: Routine[];
   cardioRoutines?: CardioRoutine[];
   sharedRuns?: SharedRun[];
+  sharedLifts?: SharedLift[];
 };
 
 export default function UserProfileView({ profile }: { profile: Profile }) {
   const router = useRouter();
   const [following, setFollowing] = useState(profile.isFollowing);
+  const [notifyLifts, setNotifyLifts] = useState(Boolean(profile.notifyAdHocLifts));
+  const [notifyRuns, setNotifyRuns] = useState(Boolean(profile.notifyAdHocRuns));
   const [pending, startTransition] = useTransition();
   const [subMap, setSubMap] = useState<Record<string, boolean>>(() => {
     const out: Record<string, boolean> = {};
@@ -92,8 +105,22 @@ export default function UserProfileView({ profile }: { profile: Profile }) {
     setCloneMsg(`Cloned "${name}" to your Cardio Routines.`);
   }
 
+  async function toggleAdHoc(field: 'notifyAdHocLifts' | 'notifyAdHocRuns') {
+    const isLift = field === 'notifyAdHocLifts';
+    const nextVal = isLift ? !notifyLifts : !notifyRuns;
+    if (isLift) setNotifyLifts(nextVal);
+    else setNotifyRuns(nextVal);
+    const res = await setFollowAdHocNotifications(profile.profileId, { [field]: nextVal });
+    if (!res.success) {
+      if (isLift) setNotifyLifts(!nextVal);
+      else setNotifyRuns(!nextVal);
+      alert(res.error || 'Failed');
+    }
+  }
+
   const cardioRoutines = profile.cardioRoutines ?? [];
   const sharedRuns = profile.sharedRuns ?? [];
+  const sharedLifts = profile.sharedLifts ?? [];
 
   return (
     <div className="space-y-6">
@@ -118,6 +145,39 @@ export default function UserProfileView({ profile }: { profile: Profile }) {
           </button>
         )}
       </header>
+
+      {!profile.isMe && following && (
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Ad-hoc Notifications</p>
+            <p className="text-xs text-zinc-500">Get notified when @{profile.username} shares a non-routine session.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => toggleAdHoc('notifyAdHocLifts')}
+              className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                notifyLifts
+                  ? 'border-emerald-600 bg-emerald-950/50 text-emerald-300'
+                  : 'border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              🔔 Ad-hoc lifts
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleAdHoc('notifyAdHocRuns')}
+              className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                notifyRuns
+                  ? 'border-sky-500 bg-sky-900/60 text-sky-100'
+                  : 'border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              🔔 Ad-hoc runs
+            </button>
+          </div>
+        </section>
+      )}
 
       {cloneMsg && (
         <div className="rounded-lg border border-emerald-700 bg-emerald-950/30 px-4 py-2.5 text-sm text-emerald-200">
@@ -212,6 +272,25 @@ export default function UserProfileView({ profile }: { profile: Profile }) {
               )}
             </div>
           ))}
+        </section>
+      )}
+
+      {sharedLifts.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Recent shared ad-hoc lifts</h2>
+          <div className="divide-y divide-zinc-800 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/40">
+            {sharedLifts.map((w) => (
+              <div key={w.id} className="flex items-center justify-between px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-white">{w.focus} (Ad-hoc)</p>
+                  <p className="text-xs text-zinc-400">{w.setCount} sets · {w.durationMins} mins</p>
+                </div>
+                <span className="text-xs text-zinc-500">
+                  {new Date(w.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                </span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 

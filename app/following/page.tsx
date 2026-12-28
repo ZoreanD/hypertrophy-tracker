@@ -4,6 +4,7 @@ import prisma from '../../lib/prisma';
 import { getProfileFromCookie } from '../../lib/session';
 import { formatCardioDuration, formatMiles, formatSportLabel } from '../../lib/cardioFormat';
 import { formatPaceSecs } from '../../lib/runningMath';
+import { countWorkingSets } from '../../lib/volume';
 import FollowingHub from './FollowingHub';
 
 export const dynamic = 'force-dynamic';
@@ -14,18 +15,24 @@ export default async function FollowingPage() {
 
   const edges = await prisma.follow.findMany({
     where: { followerId: me.id },
-    select: { following: { select: { id: true, user: { select: { username: true } } } } },
+    select: {
+      notifyAdHocLifts: true,
+      notifyAdHocRuns: true,
+      following: { select: { id: true, user: { select: { username: true } } } },
+    },
     orderBy: { createdAt: 'desc' },
   });
 
   const following = edges.map((e) => ({
     profileId: e.following.id,
     username: e.following.user.username,
+    notifyAdHocLifts: e.notifyAdHocLifts,
+    notifyAdHocRuns: e.notifyAdHocRuns,
   }));
 
   const followingIds = following.map((f) => f.profileId);
 
-  const [liftingFeed, cardioFeed] = followingIds.length
+  const [liftingFeed, adHocLiftFeed, cardioFeed] = followingIds.length
     ? await Promise.all([
         prisma.workout.findMany({
           where: {
@@ -41,6 +48,24 @@ export default async function FollowingPage() {
             date: true,
             routineId: true,
             routine: { select: { name: true } },
+            profile: { select: { user: { select: { username: true } } } },
+          },
+        }),
+        prisma.workout.findMany({
+          where: {
+            profileId: { in: followingIds },
+            durationMins: { gt: 0 },
+            routineId: null,
+            visibility: 'FOLLOWERS',
+          },
+          orderBy: { date: 'desc' },
+          take: 15,
+          select: {
+            id: true,
+            date: true,
+            focus: true,
+            durationMins: true,
+            sets: { where: { isWarmup: false }, select: { side: true } },
             profile: { select: { user: { select: { username: true } } } },
           },
         }),
@@ -66,10 +91,20 @@ export default async function FollowingPage() {
           },
         }),
       ])
-    : [[], []];
+    : [[], [], []];
 
   type FeedItem =
     | { kind: 'workout'; id: string; sortMs: number; date: Date; username: string; routineId: string; routineName: string }
+    | {
+        kind: 'adhoc_lift';
+        id: string;
+        sortMs: number;
+        date: Date;
+        username: string;
+        focus: string;
+        durationMins: number;
+        setCount: number;
+      }
     | {
         kind: 'cardio';
         id: string;
@@ -93,6 +128,16 @@ export default async function FollowingPage() {
       routineId: w.routineId!,
       routineName: w.routine?.name ?? 'Workout',
     })),
+    ...adHocLiftFeed.map((w) => ({
+      kind: 'adhoc_lift' as const,
+      id: w.id,
+      sortMs: w.date.getTime(),
+      date: w.date,
+      username: w.profile.user.username,
+      focus: w.focus,
+      durationMins: w.durationMins,
+      setCount: countWorkingSets(w.sets),
+    })),
     ...cardioFeed.map((c) => ({
       kind: 'cardio' as const,
       id: c.id,
@@ -115,7 +160,7 @@ export default async function FollowingPage() {
         <header className="flex items-center justify-between border-b border-zinc-800 pb-5">
           <div>
             <h1 className="text-2xl font-bold text-white">Following</h1>
-            <p className="mt-1 text-sm text-zinc-500">Find lifters &amp; runners and follow their shared routines and runs.</p>
+            <p className="mt-1 text-sm text-zinc-500">Find lifters &amp; runners, opt into ad-hoc alerts, and view shared activity.</p>
           </div>
           <Link href="/dashboard" className="text-sm text-zinc-500 hover:text-zinc-300">Dashboard</Link>
         </header>
@@ -135,6 +180,23 @@ export default async function FollowingPage() {
                     <span className="text-sm text-zinc-200">
                       <span className="font-medium text-white">@{item.username}</span> finished{' '}
                       <span className="text-emerald-400">{item.routineName}</span>
+                    </span>
+                    <span className="text-xs text-zinc-500">
+                      {item.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                    </span>
+                  </Link>
+                ) : item.kind === 'adhoc_lift' ? (
+                  <Link
+                    key={`ah-${item.id}`}
+                    href={`/u/${encodeURIComponent(item.username)}`}
+                    className="flex items-center justify-between px-3 py-3 hover:bg-zinc-900/50"
+                  >
+                    <span className="text-sm text-zinc-200">
+                      <span className="font-medium text-white">@{item.username}</span> finished an ad-hoc{' '}
+                      <span className="text-emerald-400 font-medium">{item.focus}</span> workout
+                      <span className="text-zinc-400 text-xs">
+                        {' '}({item.setCount} sets · {item.durationMins} min)
+                      </span>
                     </span>
                     <span className="text-xs text-zinc-500">
                       {item.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}

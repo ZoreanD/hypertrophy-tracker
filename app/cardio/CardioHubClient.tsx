@@ -144,6 +144,7 @@ export default function CardioHubClient({
 
   const [tab, setTab] = useState<'overview' | 'goals'>('overview');
   const [gpxZone, setGpxZone] = useState('EASY');
+  const [gpxShare, setGpxShare] = useState(false);
   const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [hasActiveLiveRun, setHasActiveLiveRun] = useState(false);
@@ -157,6 +158,7 @@ export default function CardioHubClient({
   const [manualState, setManualState] = useState('NORMAL');
   const [manualRpe, setManualRpe] = useState('');
   const [manualNotes, setManualNotes] = useState('');
+  const [manualShare, setManualShare] = useState(false);
   const [segments, setSegments] = useState<DraftSegment[]>([
     { type: 'WORK', label: 'Working Run', distanceMiles: '3.0', minutes: '27', seconds: '00' },
   ]);
@@ -236,7 +238,10 @@ export default function CardioHubClient({
     setImporting(true);
     try {
       const text = await file.text();
-      const res = await importGpxActivity(text, { intensityZone: gpxZone || undefined });
+      const res = await importGpxActivity(text, {
+        intensityZone: gpxZone || undefined,
+        visibility: gpxShare ? 'FOLLOWERS' : 'PRIVATE',
+      });
       if (!res.success) {
         setToast({ kind: 'err', text: res.error });
         return;
@@ -292,6 +297,7 @@ export default function CardioHubClient({
         trainingState: manualState,
         rpe: manualRpe ? Number(manualRpe) : null,
         notes: manualNotes || undefined,
+        visibility: manualShare ? 'FOLLOWERS' : 'PRIVATE',
         segments: parsedSegs,
       });
 
@@ -540,6 +546,16 @@ export default function CardioHubClient({
                     className="sr-only"
                   />
                 </label>
+
+                <label className="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={gpxShare}
+                    onChange={(e) => setGpxShare(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Share with followers
+                </label>
               </div>
 
               <button
@@ -732,6 +748,16 @@ export default function CardioHubClient({
                     />
                   </div>
                 </div>
+
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualShare}
+                    onChange={(e) => setManualShare(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Share with followers (notifies friends with Ad-hoc Runs enabled)
+                </label>
 
                 <button
                   type="submit"

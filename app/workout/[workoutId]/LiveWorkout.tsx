@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
-import { logSet, deleteSet, getSubstituteExercises, getExerciseHistory, cancelWorkout } from '../../actions/workout-session';
+import { logSet, deleteSet, getSubstituteExercises, getExerciseHistory, cancelWorkout, shareWorkoutWithFollowers } from '../../actions/workout-session';
 import { EXERCISE_SCIENCE_NOTES } from '../../routines/new/exerciseNotes';
 import Tooltip from '../../components/Tooltip';
 import { GLOSSARY } from '../../components/glossary';
@@ -259,6 +259,8 @@ export default function LiveWorkout({
   // workout so the summary (server-side) sees the same intent.
   const [trainingState, setTrainingStateLocal] = useState<TrainingState>(initialTrainingState);
   const [returnDismissed, setReturnDismissed] = useState(false);
+  const [sharedAdHoc, setSharedAdHoc] = useState(false);
+  const [sharingAdHoc, setSharingAdHoc] = useState(false);
   const gapDays = suggestedReturn?.gapDays ?? null;
 
   function applyTrainingState(next: TrainingState) {
@@ -1806,6 +1808,38 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
             </div>
           ))}
         </div>
+
+        {!workout.routineId && (
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-white">Want to share with followers?</p>
+              <p className="text-xs text-zinc-400">
+                Posts this ad-hoc lift to your followers&apos; feed and notifies friends who enabled Ad-hoc Lifts notifications.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={sharingAdHoc || sharedAdHoc}
+              onClick={async () => {
+                setSharingAdHoc(true);
+                const res = await shareWorkoutWithFollowers(workout.id);
+                setSharingAdHoc(false);
+                if (!res.success) {
+                  alert(res.error || 'Failed to share workout');
+                  return;
+                }
+                setSharedAdHoc(true);
+              }}
+              className={`rounded-md px-4 py-2 text-xs font-semibold transition disabled:opacity-80 ${
+                sharedAdHoc
+                  ? 'border border-emerald-600 bg-emerald-950/50 text-emerald-300'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-500'
+              }`}
+            >
+              {sharedAdHoc ? '✓ Shared with followers' : sharingAdHoc ? 'Sharing…' : 'Share with Followers'}
+            </button>
+          </div>
+        )}
 
         <button onClick={() => router.push('/dashboard')} className="w-full rounded-md bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-500">
           Back to Dashboard

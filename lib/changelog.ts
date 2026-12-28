@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28-running-v2';
+export const CHANGELOG_VERSION = '2026.12.28-social-adhoc';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -20,8 +20,8 @@ export type ChangelogEntry = {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     date: '2026-12-28',
-    title: 'Interactive GPS maps, running PRs & progressive overload',
-    body: 'Added real interactive Leaflet GPS maps (Street, Dark, Topo & offline SVG) with clickable mile/half-mile markers and a Pace & Elevation profile, plus Strava-style Best Efforts PRs (400m to Half Marathon), negative split detection, 4-week running pace & Zone 2 progressive overload charts, unified Lifting + Cardio Routines under /routines, follower run sharing & push notifications, readable Calendar "Run" chips, Recent Sessions runs on Dashboard, updated heart-ECG icon, and full running stats in Year in Review.',
+    title: 'Interactive GPS maps, running PRs & social ad-hoc sharing',
+    body: 'Added real interactive Leaflet GPS maps (Street, Dark, Topo & offline SVG) with clickable mile/half-mile markers and a Pace & Elevation profile, Strava-style Best Efforts PRs (400m to Half Marathon), negative split detection, 4-week running pace & Zone 2 progressive overload charts, unified Lifting + Cardio Routines under /routines, "Want to share with followers?" prompts for ad-hoc lifts and non-routine runs with per-follower opt-in Ad-hoc Lifts / Ad-hoc Runs notification toggles, readable Calendar "Run" chips, Recent Sessions runs on Dashboard, heart-ECG icon, and full running stats in Year in Review.',
     tag: 'new',
   },
   {

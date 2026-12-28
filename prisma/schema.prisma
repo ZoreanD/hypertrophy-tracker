@@ -76,10 +76,12 @@ model Profile {
 
 // One-way follow edge. follower -> following.
 model Follow {
-  id          String   @id @default(uuid())
-  followerId  String
-  followingId String
-  createdAt   DateTime @default(now())
+  id               String   @id @default(uuid())
+  followerId       String
+  followingId      String
+  notifyAdHocLifts Boolean  @default(false)
+  notifyAdHocRuns  Boolean  @default(false)
+  createdAt        DateTime @default(now())
 
   follower  Profile @relation("Following", fields: [followerId],  references: [id], onDelete: Cascade)
   following Profile @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
@@ -357,6 +359,7 @@ model Workout {
   // Days since the previous logged WORKING set, recorded when RETURNING so the
   // load suggestion can scale with how long the break actually was.
   gapDays       Int?
+  visibility    String @default("PRIVATE") // PRIVATE | FOLLOWERS
 
   profile Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   routine Routine? @relation(fields: [routineId], references: [id])

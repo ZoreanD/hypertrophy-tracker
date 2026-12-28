@@ -55,7 +55,7 @@ async function notifyFollowersOfCardio(
   try {
     const [followers, subs] = await Promise.all([
       prisma.follow.findMany({
-        where: { followingId: profile.id },
+        where: { followingId: profile.id, notifyAdHocRuns: true },
         select: { followerId: true },
       }),
       activity.cardioRoutineId
@@ -382,7 +382,7 @@ export async function updateCardioActivity(
 
     const existing = await prisma.cardioActivity.findUnique({
       where: { id: activityId },
-      select: { profileId: true },
+      select: { profileId: true, visibility: true },
     });
     if (!existing || existing.profileId !== profile.id) {
       return { success: false as const, error: 'Activity not found' };
@@ -420,10 +420,14 @@ export async function updateCardioActivity(
       data.shareRoute = Boolean(patch.shareRoute);
     }
 
-    await prisma.cardioActivity.update({
+    const updated = await prisma.cardioActivity.update({
       where: { id: activityId },
       data,
     });
+
+    if (existing.visibility !== 'FOLLOWERS' && updated.visibility === 'FOLLOWERS') {
+      await notifyFollowersOfCardio(profile, updated);
+    }
 
     revalidatePath('/cardio');
     revalidatePath(`/cardio/${activityId}`);
@@ -446,7 +450,7 @@ export async function deleteCardioActivityAction(activityId: string) {
 
     const existing = await prisma.cardioActivity.findUnique({
       where: { id: activityId },
-      select: { profileId: true },
+      select: { profileId: true, visibility: true },
     });
     if (!existing || existing.profileId !== profile.id) {
       return { success: false as const, error: 'Activity not found' };

@@ -1381,7 +1381,7 @@ export default function LiveRunClient({
             )}
 
             <div className="space-y-2 border-t border-zinc-800 pt-3 text-sm text-zinc-300">
-              <p className="text-xs font-semibold text-zinc-300">Sharing</p>
+              <p className="text-xs font-semibold text-zinc-300">Want to share with followers?</p>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1392,8 +1392,11 @@ export default function LiveRunClient({
                   }}
                   className="accent-emerald-500"
                 />
-                Share with followers (sends activity notification)
+                Share with followers
               </label>
+              <p className="text-[11px] text-zinc-500">
+                Posts to your followers&apos; feed and notifies friends who enabled Ad-hoc Runs notifications{selectedRoutineId ? ' or subscribed to this routine' : ''}.
+              </p>
               {shareWithFollowers && privacyMode === 'standard' && (
                 <label className="flex items-center gap-2 pl-6 text-xs text-zinc-400 cursor-pointer">
                   <input

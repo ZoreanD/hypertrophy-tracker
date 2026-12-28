@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { getProfileFromCookie } from '../../lib/session';
 import { isFollowing, canViewRoutine, canViewNumbers } from '../../lib/social';
+import { countWorkingSets } from '../../lib/volume';
 
 // ── Follow graph ─────────────────────────────────────────────────────────────
 
@@ -93,7 +94,7 @@ export async function getUserPublicProfile(username: string) {
     orderBy: { updatedAt: 'desc' },
   });
 
-  const [followerCount, followingCount, cardioRoutines, sharedRuns] = await Promise.all([
+  const [followerCount, followingCount, cardioRoutines, sharedRuns, sharedLifts, followEdge] = await Promise.all([
     prisma.follow.count({ where: { followingId: ownerId } }),
     prisma.follow.count({ where: { followerId: ownerId } }),
     prisma.cardioRoutine.findMany({
@@ -132,6 +133,31 @@ export async function getUserPublicProfile(username: string) {
           },
         })
       : Promise.resolve([]),
+    isMe || following
+      ? prisma.workout.findMany({
+          where: {
+            profileId: ownerId,
+            routineId: null,
+            visibility: 'FOLLOWERS',
+            durationMins: { gt: 0 },
+          },
+          orderBy: { date: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            focus: true,
+            date: true,
+            durationMins: true,
+            sets: { where: { isWarmup: false }, select: { side: true } },
+          },
+        })
+      : Promise.resolve([]),
+    me && !isMe && following
+      ? prisma.follow.findUnique({
+          where: { followerId_followingId: { followerId: me.id, followingId: ownerId } },
+          select: { notifyAdHocLifts: true, notifyAdHocRuns: true },
+        })
+      : Promise.resolve(null),
   ]);
 
   return {
@@ -139,6 +165,8 @@ export async function getUserPublicProfile(username: string) {
     profileId: ownerId,
     isMe,
     isFollowing: following,
+    notifyAdHocLifts: followEdge?.notifyAdHocLifts ?? false,
+    notifyAdHocRuns: followEdge?.notifyAdHocRuns ?? false,
     followerCount,
     followingCount,
     // Followers-only routines are openable only if you follow (or it's you).
@@ -169,6 +197,13 @@ export async function getUserPublicProfile(username: string) {
       durationSecs: c.movingSecs ?? c.durationSecs,
       avgPaceSecsPerMi: c.avgPaceSecsPerMi,
       intensityZone: c.intensityZone,
+    })),
+    sharedLifts: sharedLifts.map((w) => ({
+      id: w.id,
+      focus: w.focus,
+      date: w.date.toISOString(),
+      durationMins: w.durationMins,
+      setCount: countWorkingSets(w.sets),
     })),
   };
 }
@@ -310,4 +345,29 @@ export async function saveTrialAsRoutine(routineId: string) {
   await prisma.routine.update({ where: { id: routineId }, data: { isTrial: false } });
   revalidatePath('/routines');
   return { success: true };
+}
+
+export async function setFollowAdHocNotifications(
+  targetProfileId: string,
+  patch: { notifyAdHocLifts?: boolean; notifyAdHocRuns?: boolean },
+) {
+  const me = await getProfileFromCookie();
+  if (!me) return { success: false, error: 'Not authenticated' };
+
+  const data: { notifyAdHocLifts?: boolean; notifyAdHocRuns?: boolean } = {};
+  if (typeof patch.notifyAdHocLifts === 'boolean') data.notifyAdHocLifts = patch.notifyAdHocLifts;
+  if (typeof patch.notifyAdHocRuns === 'boolean') data.notifyAdHocRuns = patch.notifyAdHocRuns;
+  if (Object.keys(data).length === 0) return { success: true };
+
+  try {
+    await prisma.follow.update({
+      where: { followerId_followingId: { followerId: me.id, followingId: targetProfileId } },
+      data,
+    });
+    revalidatePath('/following');
+    return { success: true };
+  } catch (err) {
+    console.error('setFollowAdHocNotifications failed:', err);
+    return { success: false, error: 'Must follow this user first' };
+  }
 }
