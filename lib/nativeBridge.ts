@@ -6,6 +6,7 @@ import type { GpsFix } from './gpsProvider';
 export type CueTone = 'tick' | 'go' | 'split' | 'goal';
 
 export type ZoreanNativeBridge = {
+  ensureRunPermissions?: () => Promise<{ granted: boolean }>;
   startGpsRun(opts: { title: string; subtitle: string }): Promise<void>;
   updateRunBanner(opts: { title: string; subtitle: string }): Promise<void>;
   stopGpsRun(): Promise<void>;
@@ -56,6 +57,17 @@ export function isNativeAndroid(): boolean {
   if (typeof window === 'undefined') return false;
   const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
   return Boolean(cap?.isNativePlatform?.() && getNativeBridge());
+}
+
+export async function ensureNativeRunPermissions(): Promise<boolean> {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.ensureRunPermissions !== 'function') return true;
+  try {
+    const res = await bridge.ensureRunPermissions();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
 }
 
 export function startNativeGpsRun(title: string, subtitle: string): Promise<void> {

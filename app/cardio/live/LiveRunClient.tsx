@@ -7,6 +7,7 @@ import { saveLiveRunActivity } from '../../actions/cardio';
 import { getGpsProvider, type GpsFix } from '../../../lib/gpsProvider';
 import {
   drainNativeGpsFixes,
+  ensureNativeRunPermissions,
   isNativeAndroid,
   stopNativeGpsRun,
   updateNativeRunBanner,
@@ -511,9 +512,11 @@ export default function LiveRunClient({
     };
   }, [status]);
 
-  // GPS subscription (warms up during countdown without recording points until GO)
+  // GPS subscription stays alive continuously across countdown -> running so
+  // the Android Foreground Service never restarts or races stop/start.
+  const gpsActive = status === 'running' || status === 'countdown';
   useEffect(() => {
-    if (!hydrated || (status !== 'running' && status !== 'countdown')) return;
+    if (!hydrated || !gpsActive) return;
     const provider = getGpsProvider();
     setGpsError(null);
 
@@ -551,7 +554,7 @@ export default function LiveRunClient({
     return () => {
       handle.stop();
     };
-  }, [hydrated, status]);
+  }, [hydrated, gpsActive]);
 
   // Computed live telemetry
   const telemetry = useMemo(() => {
@@ -725,11 +728,20 @@ export default function LiveRunClient({
     announce(withWarmup ? 'Warm-up, go!' : 'Run!', 'go', true);
   }
 
-  function startRunWithCountdown(withWarmup: boolean) {
+  async function startRunWithCountdown(withWarmup: boolean) {
     if (countdownTimerRef.current) {
       clearInterval(countdownTimerRef.current);
       countdownTimerRef.current = null;
     }
+
+    if (isNativeAndroid()) {
+      const granted = await ensureNativeRunPermissions();
+      if (!granted) {
+        setGpsError('Location permission is required to track a run. Please allow it in App settings.');
+        return;
+      }
+    }
+
     if (countdownSecs <= 0) {
       beginTrackingNow(withWarmup);
       return;

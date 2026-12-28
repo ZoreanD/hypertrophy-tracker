@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -47,12 +48,16 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val speechLock = Any()
     private val pendingSpeech = ArrayDeque<Triple<String, String?, Boolean>>()
     private var activeFocusReq: AudioFocusRequest? = null
 
     override fun load() {
         super.load()
-        tts = TextToSpeech(context, this)
+        try {
+            tts = TextToSpeech(context, this)
+        } catch (_: Exception) {
+        }
 
         RunForegroundService.onFixListener = { fix ->
             notifyListeners("gpsFix", fix)
@@ -64,25 +69,79 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.US
-            tts?.setSpeechRate(1.05f)
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) { abandonDuckFocus() }
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) { abandonDuckFocus() }
-            })
-            ttsReady = true
-            while (pendingSpeech.isNotEmpty()) {
-                val (text, tone, interrupt) = pendingSpeech.removeFirst()
+            try {
+                tts?.language = Locale.US
+                tts?.setSpeechRate(1.05f)
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) { abandonDuckFocus() }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { abandonDuckFocus() }
+                })
+            } catch (_: Exception) {
+            }
+            val queued: List<Triple<String, String?, Boolean>>
+            synchronized(speechLock) {
+                ttsReady = true
+                queued = pendingSpeech.toList()
+                pendingSpeech.clear()
+            }
+            for ((text, tone, interrupt) in queued) {
                 doSpeak(text, tone, interrupt)
             }
         }
     }
 
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    @PluginMethod
+    fun ensureRunPermissions(call: PluginCall) {
+        if (!hasLocationPermission()) {
+            requestPermissionForAlias("location", call, "ensureLocationCallback")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("notifications", call, "ensureNotificationsCallback")
+            return
+        }
+        call.resolve(JSObject().put("granted", true))
+    }
+
+    @PermissionCallback
+    private fun ensureLocationCallback(call: PluginCall) {
+        if (!hasLocationPermission()) {
+            call.resolve(JSObject().put("granted", false))
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("notifications", call, "ensureNotificationsCallback")
+            return
+        }
+        call.resolve(JSObject().put("granted", true))
+    }
+
+    @PermissionCallback
+    private fun ensureNotificationsCallback(call: PluginCall) {
+        call.resolve(JSObject().put("granted", hasLocationPermission()))
+    }
+
     @PluginMethod
     fun startGpsRun(call: PluginCall) {
-        if (getPermissionState("location") != PermissionState.GRANTED) {
+        if (!hasLocationPermission()) {
             requestPermissionForAlias("location", call, "locationPermsCallback")
             return
         }
@@ -97,7 +156,7 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     @PermissionCallback
     private fun locationPermsCallback(call: PluginCall) {
-        if (getPermissionState("location") == PermissionState.GRANTED) {
+        if (hasLocationPermission()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 getPermissionState("notifications") != PermissionState.GRANTED
             ) {
@@ -112,7 +171,6 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     @PermissionCallback
     private fun notificationPermsCallback(call: PluginCall) {
-        // Proceed with foreground service even if notifications were dismissed.
         launchRunService(call)
     }
 
@@ -122,8 +180,12 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
             putExtra(RunForegroundService.EXTRA_TITLE, call.getString("title", "Run Active"))
             putExtra(RunForegroundService.EXTRA_SUBTITLE, call.getString("subtitle", "Tracking GPS…"))
         }
-        ContextCompat.startForegroundService(context, intent)
-        call.resolve()
+        try {
+            ContextCompat.startForegroundService(context, intent)
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject(e.message ?: "Unable to start GPS service.")
+        }
     }
 
     @PluginMethod
@@ -142,11 +204,8 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     @PluginMethod
     fun stopGpsRun(call: PluginCall) {
-        val intent = Intent(context, RunForegroundService::class.java).apply {
-            action = RunForegroundService.ACTION_STOP
-        }
         try {
-            context.startService(intent)
+            context.stopService(Intent(context, RunForegroundService::class.java))
         } catch (_: Exception) {
         }
         call.resolve()
@@ -198,11 +257,8 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     @PluginMethod
     fun stopWorkoutBanner(call: PluginCall) {
-        val intent = Intent(context, WorkoutForegroundService::class.java).apply {
-            action = WorkoutForegroundService.ACTION_STOP
-        }
         try {
-            context.startService(intent)
+            context.stopService(Intent(context, WorkoutForegroundService::class.java))
         } catch (_: Exception) {
         }
         call.resolve()
@@ -235,23 +291,29 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
             } else {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
             }
-        } catch (_: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+        } catch (_: Exception) {
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+            } catch (_: Exception) {
+            }
         }
         call.resolve()
     }
 
     @PluginMethod
     fun cancelRestAlarm(call: PluginCall) {
-        val intent = Intent(context, RestAlarmReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(
-            context,
-            4103,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(pi)
+        try {
+            val intent = Intent(context, RestAlarmReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(
+                context,
+                4103,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.cancel(pi)
+        } catch (_: Exception) {
+        }
         call.resolve()
     }
 
@@ -264,9 +326,16 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
             call.resolve()
             return
         }
-        if (!ttsReady) {
-            pendingSpeech.addLast(Triple(text, tone, interrupt))
-        } else {
+        val shouldSpeakNow: Boolean
+        synchronized(speechLock) {
+            if (!ttsReady) {
+                pendingSpeech.addLast(Triple(text, tone, interrupt))
+                shouldSpeakNow = false
+            } else {
+                shouldSpeakNow = true
+            }
+        }
+        if (shouldSpeakNow) {
             doSpeak(text, tone, interrupt)
         }
         call.resolve()
@@ -291,8 +360,12 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
             }
         }
 
-        val queueMode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        tts?.speak(text, queueMode, null, UUID.randomUUID().toString())
+        try {
+            val queueMode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            tts?.speak(text, queueMode, null, UUID.randomUUID().toString())
+        } catch (_: Exception) {
+            abandonDuckFocus()
+        }
     }
 
     private fun requestDuckFocus() {

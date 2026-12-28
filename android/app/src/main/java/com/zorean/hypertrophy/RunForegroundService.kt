@@ -1,5 +1,6 @@
 package com.zorean.hypertrophy
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -7,12 +8,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -83,23 +86,45 @@ class RunForegroundService : Service() {
             ACTION_UPDATE -> {
                 intent.getStringExtra(EXTRA_TITLE)?.let { currentTitle = it }
                 intent.getStringExtra(EXTRA_SUBTITLE)?.let { currentSubtitle = it }
-                val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID, buildNotification(currentTitle, currentSubtitle))
+                try {
+                    val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIFICATION_ID, buildNotification(currentTitle, currentSubtitle))
+                } catch (_: Exception) {
+                }
                 return START_STICKY
             }
             else -> {
                 intent?.getStringExtra(EXTRA_TITLE)?.let { currentTitle = it }
                 intent?.getStringExtra(EXTRA_SUBTITLE)?.let { currentSubtitle = it }
                 clearFixes()
+                val hasFine = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasFine && !hasCoarse) {
+                    onErrorListener?.invoke("Location permission is required for GPS tracking.")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 val notification = buildNotification(currentTitle, currentSubtitle)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
+                } catch (e: Exception) {
+                    onErrorListener?.invoke(e.message ?: "Unable to start GPS service.")
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
                 startLocationUpdates()
                 return START_STICKY
@@ -191,7 +216,7 @@ class RunForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_zorean)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setOngoing(true)

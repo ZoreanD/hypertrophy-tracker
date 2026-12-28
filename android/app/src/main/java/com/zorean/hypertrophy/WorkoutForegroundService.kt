@@ -50,8 +50,11 @@ class WorkoutForegroundService : Service() {
                 if (intent.hasExtra(EXTRA_REST_END)) {
                     restEndTimeMs = intent.getLongExtra(EXTRA_REST_END, 0L)
                 }
-                val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID, buildNotification())
+                try {
+                    val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIFICATION_ID, buildNotification())
+                } catch (_: Exception) {
+                }
                 return START_STICKY
             }
             else -> {
@@ -60,14 +63,19 @@ class WorkoutForegroundService : Service() {
                     ?: System.currentTimeMillis()
                 restEndTimeMs = intent?.getLongExtra(EXTRA_REST_END, 0L) ?: 0L
                 val notification = buildNotification()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH,
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
+                } catch (_: Exception) {
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
                 return START_STICKY
             }
@@ -106,7 +114,7 @@ class WorkoutForegroundService : Service() {
         val isResting = restEndTimeMs > now
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_zorean)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(true)
