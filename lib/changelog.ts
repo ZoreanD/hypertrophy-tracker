@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28';
+export const CHANGELOG_VERSION = '2026.12.28-cardio-engine';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-28',
+    title: 'Cardio Hub, GPX import/export, mile splits & GAP',
+    body: 'Added the new Cardio Hub (/cardio) with .gpx import/export, multi-segment split runs (excluding warm-ups/cool-downs from working pace), moving vs. elapsed time, Minetti Grade-Adjusted Pace (GAP), SVG route & elevation maps, Frandsen 30-day safe long-run cap, 80/20 intensity audit, and 14-day compensated TDEE allowance.',
+    tag: 'new',
+  },
   {
     date: '2026-12-28',
     title: 'Strava & Health Connect cardio sync',

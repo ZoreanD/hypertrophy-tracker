@@ -56,6 +56,9 @@ model Profile {
   lastHealthSyncAt      DateTime?
   lastHealthSyncSummary String?
 
+  // Concurrent training / cardio TDEE preference
+  includeCardioInTdee   Boolean   @default(true)
+
   user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   bodyMetrics       BodyMetric[]
   workouts          Workout[]
@@ -65,6 +68,8 @@ model Profile {
   suggestions       Suggestion[]
   suggestionVotes   SuggestionVote[]
   cardioActivities  CardioActivity[]
+  cardioGoals       CardioGoal[]
+  cardioRoutines    CardioRoutine[]
 
   // Social graph (Strava-style, one-way, open)
   following            Follow[]              @relation("Following")  // rows where I am the follower
@@ -446,29 +451,87 @@ model SuggestionVote {
   @@index([suggestionId])
 }
 
-// Synced cardio sessions (e.g. Strava -> Health Connect -> HC Webhook).
+// Synced, GPX-imported, or manually/natively tracked cardio sessions.
 // Kept separate from lifting Workout/Set rows so runs never skew e1RM, tonnage,
 // or muscle-group volume.
 model CardioActivity {
-  id             String    @id @default(uuid())
-  profileId      String
-  externalId     String
-  sportType      String
-  title          String?
-  date           DateTime
-  startedAt      DateTime
-  endedAt        DateTime?
-  durationSecs   Int
-  distanceMeters Float?
-  activeCalories Float?
-  avgHeartRate   Int?
-  maxHeartRate   Int?
-  source         String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id               String    @id @default(uuid())
+  profileId        String
+  externalId       String
+  sportType        String
+  title            String?
+  date             DateTime
+  startedAt        DateTime
+  endedAt          DateTime?
+  durationSecs     Int
+  movingSecs       Int?
+  elapsedSecs      Int?
+  distanceMeters   Float?
+  avgPaceSecsPerMi Int?
+  gapSecsPerMi     Int?
+  activeCalories   Float?
+  netCalories      Float?
+  elevationGainM   Float?
+  elevationLossM   Float?
+  avgHeartRate     Int?
+  maxHeartRate     Int?
+  intensityZone    String?   // EASY | MARATHON | THRESHOLD | INTERVAL | REPETITION | RACE | RECOVERY
+  trainingState    String    @default("NORMAL") // NORMAL | DELOAD | TAPER | RETURNING
+  rpe              Float?
+  notes            String?
+  splitsJson       Json?
+  segmentsJson     Json?
+  routeJson        Json?
+  runGroupId       String?
+  cardioRoutineId  String?
+  source           String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  profile       Profile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  cardioRoutine CardioRoutine? @relation(fields: [cardioRoutineId], references: [id], onDelete: SetNull)
 
   @@unique([profileId, externalId])
   @@index([profileId, date])
+  @@index([profileId, runGroupId])
+}
+
+model CardioGoal {
+  id                 String    @id @default(uuid())
+  profileId          String
+  goalType           String    // RACE_TIME | WEEKLY_MILEAGE | PACE_TARGET
+  title              String
+  targetDistanceM    Float?
+  targetDurationSecs Int?
+  targetWeeklyMiles  Float?
+  targetDate         DateTime?
+  priorityMode       String    @default("HYPERTROPHY_FIRST") // HYPERTROPHY_FIRST | BALANCED | RUNNING_FIRST
+  benchmarkVdot      Float?
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, isActive])
+}
+
+model CardioRoutine {
+  id              String   @id @default(uuid())
+  profileId       String
+  name            String
+  sportType       String   @default("RUNNING")
+  intensityZone   String   @default("EASY")
+  weeklyFrequency Int      @default(1)
+  warmupJson      Json?
+  stepsJson       Json?
+  cooldownJson    Json?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile    Profile          @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  activities CardioActivity[]
+
+  @@index([profileId])
 }

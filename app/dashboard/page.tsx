@@ -286,6 +286,9 @@ const midWorkout = todayWorkouts.some((w) => w.durationMins === 0);
               <Link href="/calendar" title="Calendar" className="rounded-md border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-300 hover:border-zinc-500 hover:text-white">
                 <span className="nav-ico" aria-hidden><NavIcon name="calendar" /></span><span className="nav-label">Calendar</span>
               </Link>
+              <Link href="/cardio" title="Cardio" className="rounded-md border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-300 hover:border-zinc-500 hover:text-white">
+                <span className="nav-ico" aria-hidden><NavIcon name="cardio" /></span><span className="nav-label">Cardio</span>
+              </Link>
               <Link href="/following" title="Following" className="rounded-md border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-300 hover:border-zinc-500 hover:text-white">
                 <span className="nav-ico" aria-hidden><NavIcon name="following" /></span><span className="nav-label">Following</span>
               </Link>

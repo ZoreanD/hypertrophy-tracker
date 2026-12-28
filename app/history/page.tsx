@@ -110,9 +110,10 @@ export default async function HistoryPage() {
             ].filter(Boolean);
 
             return (
-              <div
+              <Link
                 key={`c-${c.id}`}
-                className="flex items-center justify-between rounded-lg border border-rose-900/50 bg-rose-950/15 px-4 py-3"
+                href={`/cardio/${c.id}`}
+                className="flex items-center justify-between rounded-lg border border-rose-900/50 bg-rose-950/15 px-4 py-3 hover:border-rose-700 transition"
               >
                 <div>
                   <p className="font-medium text-white">
@@ -123,7 +124,8 @@ export default async function HistoryPage() {
                   </p>
                   <p className="text-sm text-zinc-400">{meta.join(' · ')}</p>
                 </div>
-              </div>
+                <span className="text-zinc-600">→</span>
+              </Link>
             );
           })}
         </div>

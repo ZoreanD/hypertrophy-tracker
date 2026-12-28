@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { assignRoutineToDay, removeRoutineFromDay, moveScheduledWorkout } from '../actions/calendar';
 import { startWorkout } from '../actions/workout-session';
@@ -464,13 +465,21 @@ export default function CalendarView({
                       </p>
                       <p className="text-xs text-rose-300/80">{parts.join(' · ')}</p>
                     </div>
-                    <button
-                      onClick={() => handleRemoveCardio(c.id)}
-                      disabled={isLoading}
-                      className="text-xs text-zinc-500 hover:text-red-400 disabled:opacity-50"
-                    >
-                      Remove
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        href={`/cardio/${c.id}`}
+                        className="rounded-md border border-rose-700 px-3 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-950/40"
+                      >
+                        View details →
+                      </Link>
+                      <button
+                        onClick={() => handleRemoveCardio(c.id)}
+                        disabled={isLoading}
+                        className="text-xs text-zinc-500 hover:text-red-400 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 );
               })}
