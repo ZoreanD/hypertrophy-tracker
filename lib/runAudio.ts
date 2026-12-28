@@ -4,7 +4,10 @@
 //   - Goal-pace comparison (ahead / behind / on target)
 //   - Goal-crossing celebration cue ("Goal reached! ...")
 // All browser AudioContext / speechSynthesis calls are safely guarded so muted,
-// older, or headless browsers never throw.
+// older, or headless browsers never throw. On Capacitor Android, audio routes
+// through ZoreanNativePlugin with AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK.
+
+import { isNativeAndroid, speakNativeAudioCue, type CueTone } from './nativeBridge';
 
 export function formatSpokenDuration(totalSecs: number): string {
   const safe = Math.max(0, Math.round(totalSecs));
@@ -74,6 +77,7 @@ export function buildGoalReachedAnnouncement(
 }
 
 export function playCueTone(kind: 'tick' | 'go' | 'split' | 'goal') {
+  if (isNativeAndroid()) return;
   try {
     if (typeof window === 'undefined') return;
     const w = window as unknown as {
@@ -118,7 +122,7 @@ export function playCueTone(kind: 'tick' | 'go' | 'split' | 'goal') {
 
 export function speakCue(
   text: string,
-  opts?: { interrupt?: boolean; onCue?: (text: string) => void },
+  opts?: { interrupt?: boolean; tone?: CueTone; onCue?: (text: string) => void },
 ) {
   opts?.onCue?.(text);
   try {
@@ -126,6 +130,11 @@ export function speakCue(
     const w = window as unknown as Record<string, unknown>;
     const existing = Array.isArray(w.__ZOREAN_LAST_CUES__) ? (w.__ZOREAN_LAST_CUES__ as string[]) : [];
     w.__ZOREAN_LAST_CUES__ = [...existing, text].slice(-10);
+
+    if (isNativeAndroid()) {
+      speakNativeAudioCue(text, opts?.tone, opts?.interrupt);
+      return;
+    }
 
     if ('speechSynthesis' in window) {
       if (opts?.interrupt) {

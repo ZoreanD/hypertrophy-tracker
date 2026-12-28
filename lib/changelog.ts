@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28-cardio-goals-audio';
+export const CHANGELOG_VERSION = '2026.12.28-android-apk';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-28',
+    title: 'Android APK shell, native banners & offline rest alarms',
+    body: 'Added the Capacitor Android APK wrapper with native Kotlin foreground services for screen-off pocket GPS, live lock-screen running & lifting/rest banners, exact offline rest-timer alarms with music audio ducking, and automated GitHub Releases APK builds (while keeping web/iOS untouched).',
+    tag: 'new',
+  },
   {
     date: '2026-12-28',
     title: '3-2-1-Run countdown, goal cues, VDOT & cardio routines',

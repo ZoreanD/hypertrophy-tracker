@@ -15,6 +15,14 @@ import {
   TrainingState, suggestedLoad, stateLabel, returnLoadFactor, returnExtraRir, roundToNearest,
   postDeloadAdvice, PostDeloadPhase,
 } from '../../../lib/trainingState';
+import {
+  isNativeAndroid,
+  startNativeWorkoutBanner,
+  updateNativeWorkoutBanner,
+  stopNativeWorkoutBanner,
+  scheduleNativeRestAlarm,
+  cancelNativeRestAlarm,
+} from '../../../lib/nativeBridge';
 
 // Compact labeled −/+ stepper used in the add-exercise config panel.
 function AdHocStepper({ label, value, onDec, onInc }: {
@@ -532,6 +540,16 @@ export default function LiveWorkout({
     } catch { /* storage full / unavailable */ }
   }, [restored, activeExercises, exerciseOrder, swaps, setModes, supersetPartners, removedExerciseIds, endedEarlyIds, returnDismissed, inputs, supersetInputs, unilateralPhase, stopwatches]);
 
+  // Start live native lock-screen workout banner when inside the Capacitor Android APK.
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    startNativeWorkoutBanner(workout.focus, startTime.current, restEndTimeRef.current ?? 0);
+    return () => {
+      stopNativeWorkoutBanner();
+      cancelNativeRestAlarm();
+    };
+  }, [workout.focus]);
+
   // Tell the service worker to (de)schedule the background rest-complete
   // notification. The SW fires it only if no window is visible when time's up.
   function messageRestTimerSW(message: { type: 'START_REST_TIMER'; endTime: number } | { type: 'CANCEL_REST_TIMER' }) {
@@ -643,6 +661,10 @@ export default function LiveWorkout({
       // sometimes. Queuing it up front means the safety net is already in place;
       // it's cancelled if the rest finishes while the app is in the foreground.
       schedulePush(secs);
+      if (isNativeAndroid()) {
+        scheduleNativeRestAlarm(endTime, 'Rest Complete', `Time for your next set on ${workout.focus}!`);
+        updateNativeWorkoutBanner(workout.focus, startTime.current, endTime);
+      }
     }
 
     timerRef.current = setInterval(() => {
@@ -653,6 +675,9 @@ export default function LiveWorkout({
         restEndTimeRef.current = null;
         setRestTimer(null);
         try { localStorage.removeItem('zh-active-rest-timer'); } catch {}
+        if (isNativeAndroid()) {
+          updateNativeWorkoutBanner(workout.focus, startTime.current, 0);
+        }
         // Only suppress the notification if the app is genuinely in the
         // foreground. A backgrounded tab's interval is throttled (not frozen),
         // so it can tick late while hidden — cancelling here would kill the
@@ -663,6 +688,9 @@ export default function LiveWorkout({
           // local SW notification is suppressed but the server push still
           // lands, buzzing while the user is looking at the workout.
           cancelPush();
+          if (isNativeAndroid()) {
+            cancelNativeRestAlarm();
+          }
         }
       } else {
         setRestTimer(remaining);
@@ -678,6 +706,10 @@ export default function LiveWorkout({
     try { localStorage.removeItem('zh-active-rest-timer'); } catch {}
     messageRestTimerSW({ type: 'CANCEL_REST_TIMER' });
     cancelPush();
+    if (isNativeAndroid()) {
+      cancelNativeRestAlarm();
+      updateNativeWorkoutBanner(workout.focus, startTime.current, 0);
+    }
   }
 
   function getInput(exerciseId: string, history: PlannedExercise['history'], side?: string) {
@@ -1448,6 +1480,10 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
       alert(res.error || 'Could not cancel the workout.');
       return;
     }
+    if (isNativeAndroid()) {
+      stopNativeWorkoutBanner();
+      cancelNativeRestAlarm();
+    }
     router.push('/dashboard');
   }
 
@@ -1477,6 +1513,10 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
       });
       const result = await res.json();
       if (result.success && result.summary) {
+        if (isNativeAndroid()) {
+          stopNativeWorkoutBanner();
+          cancelNativeRestAlarm();
+        }
         setSummary(result.summary);
       } else {
         alert('Failed to finish workout.');

@@ -41,3 +41,11 @@ yarn-error.log*
 next-env.d.ts
 
 /app/generated/prisma
+
+# Capacitor / Android build artifacts & signing keys
+/android/app/build/
+/android/.gradle/
+/android/build/
+/android/local.properties
+*.jks
+*.keystore

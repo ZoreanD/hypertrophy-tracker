@@ -1,0 +1,81 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - 'capacitor.config.ts'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Android APK (signed release if keystore configured, else debug)
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/zorean-release.jks
+            export ANDROID_KEYSTORE_PATH=/tmp/zorean-release.jks
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../zorean-hypertrophy-release.apk
+            echo "APK_FILE=zorean-hypertrophy-release.apk" >> "$GITHUB_ENV"
+            echo "APK_KIND=signed-release" >> "$GITHUB_ENV"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../zorean-hypertrophy-debug.apk
+            echo "APK_FILE=zorean-hypertrophy-debug.apk" >> "$GITHUB_ENV"
+            echo "APK_KIND=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zorean-hypertrophy-apk
+          path: ${{ env.APK_FILE }}
+
+      - name: Publish rolling GitHub Release (android-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest "$APK_FILE" --clobber
+            gh release edit android-latest --notes "Latest Android APK ($APK_KIND) built from commit ${{ github.sha }} on $(date -u +%Y-%m-%dT%H:%M:%SZ). Loads live Vercel updates automatically — only reinstall when native Android code changes."
+          else
+            gh release create android-latest "$APK_FILE" \
+              --title "Zorean Hypertrophy Android APK (Latest)" \
+              --notes "Latest Android APK ($APK_KIND) built from commit ${{ github.sha }}. Loads live Vercel updates automatically — only reinstall when native Android code changes."
+          fi

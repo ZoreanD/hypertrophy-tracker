@@ -5,6 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { saveLiveRunActivity } from '../../actions/cardio';
 import { getGpsProvider, type GpsFix } from '../../../lib/gpsProvider';
+import {
+  drainNativeGpsFixes,
+  isNativeAndroid,
+  stopNativeGpsRun,
+  updateNativeRunBanner,
+} from '../../../lib/nativeBridge';
 import { encryptRoute } from '../../../lib/routeCrypto';
 import {
   buildGoalReachedAnnouncement,
@@ -339,7 +345,7 @@ export default function LiveRunClient({
       return;
     }
     playCueTone(tone);
-    speakCue(text, { interrupt, onCue: (t) => setLastCueText(t) });
+    speakCue(text, { tone, interrupt, onCue: (t) => setLastCueText(t) });
   }
 
   function handleRoutineChange(newId: string) {
@@ -367,11 +373,33 @@ export default function LiveRunClient({
     }
   }
 
-  // Flush unsaved GPS points immediately if user switches apps, locks phone, or reloads
+  // Flush unsaved GPS points immediately if user switches apps, locks phone, or reloads,
+  // and drain buffered native Android GPS fixes upon returning to foreground.
   useEffect(() => {
     const flush = () => {
       if (stateRef.current && stateRef.current.status !== 'idle' && stateRef.current.status !== 'countdown') {
         persistSnapshot(stateRef.current);
+      }
+      if (document.visibilityState === 'visible' && isNativeAndroid() && stateRef.current?.status === 'running') {
+        drainNativeGpsFixes().then((fixes) => {
+          if (!fixes.length) return;
+          setSegments((prev) => {
+            const idx = stateRef.current?.activeSegIdx ?? prev.length - 1;
+            const seg = prev[idx];
+            if (!seg) return prev;
+            const lastMs = seg.points.length > 0 ? seg.points[seg.points.length - 1].timeMs : 0;
+            const unseen = fixes
+              .filter((f) => f.timeMs > lastMs)
+              .map((f) => ({ lat: f.lat, lon: f.lon, ele: f.ele, timeMs: f.timeMs }));
+            if (unseen.length === 0) return prev;
+            const next = prev.map((s, i) => (i === idx ? { ...s, points: [...s.points, ...unseen] } : s));
+            if (stateRef.current) {
+              stateRef.current = { ...stateRef.current, segments: next };
+              scheduleSnapshotSave(stateRef.current);
+            }
+            return next;
+          });
+        });
       }
     };
     window.addEventListener('pagehide', flush);
@@ -728,11 +756,26 @@ export default function LiveRunClient({
     }, 1000);
   }
 
+  const lastBannerUpdateRef = useRef<number>(0);
+
+  // Keep Capacitor Android lock-screen notification banner updated (throttled ~5s)
+  useEffect(() => {
+    if (!isNativeAndroid() || status !== 'running') return;
+    const now = Date.now();
+    if (now - lastBannerUpdateRef.current < 4500) return;
+    lastBannerUpdateRef.current = now;
+    const activeSegLabel = segments[activeSegIdx]?.label ?? 'Run';
+    const miStr = metersToMiles(telemetry.workDistM).toFixed(2);
+    const paceStr = formatPaceSecs(telemetry.avgPaceSecs) ?? '—';
+    updateNativeRunBanner(`${activeSegLabel} · ${miStr} mi`, `${paceStr} · ${formatHMS(telemetry.activeTimerSecs)}`);
+  }, [status, segments, activeSegIdx, telemetry.workDistM, telemetry.avgPaceSecs, telemetry.activeTimerSecs]);
+
   function cancelCountdown() {
     if (countdownTimerRef.current) {
       clearInterval(countdownTimerRef.current);
       countdownTimerRef.current = null;
     }
+    if (isNativeAndroid()) stopNativeGpsRun();
     setStatus('idle');
     setLastCueText(null);
   }
@@ -786,6 +829,7 @@ export default function LiveRunClient({
 
   function openFinishReview() {
     const now = Date.now();
+    if (isNativeAndroid()) stopNativeGpsRun();
     setPocketMode(false);
     setSaveError(null);
     if (!title) setTitle(defaultRunTitle(sportType));
@@ -820,6 +864,7 @@ export default function LiveRunClient({
 
   function discardRun() {
     if (!confirm('Discard this live run and delete recorded GPS points?')) return;
+    if (isNativeAndroid()) stopNativeGpsRun();
     setPocketMode(false);
     setStatus('idle');
     setSegments([]);
