@@ -5,9 +5,9 @@ const config: CapacitorConfig = {
   appName: 'Zorean Hypertrophy',
   webDir: 'public',
   server: {
-    url: 'https://hypertrophy-tracker-eight.vercel.app',
+    url: 'https://zorean-hypertrophy.vercel.app',
     cleartext: false,
-    allowNavigation: ['hypertrophy-tracker-eight.vercel.app'],
+    allowNavigation: ['zorean-hypertrophy.vercel.app'],
   },
   android: {
     backgroundColor: '#09090b',
