@@ -51,11 +51,6 @@ model Profile {
   layoffNudgeDays Int?
   layoffNudgeAt   DateTime?
 
-  // Health Connect Webhook (Pixel / Strava -> Health Connect -> HC Webhook)
-  healthWebhookToken    String?   @unique
-  lastHealthSyncAt      DateTime?
-  lastHealthSyncSummary String?
-
   // Concurrent training / cardio TDEE preference
   includeCardioInTdee   Boolean   @default(true)
 

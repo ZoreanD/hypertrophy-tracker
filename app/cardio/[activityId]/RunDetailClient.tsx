@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { updateCardioActivity, deleteCardioActivityAction } from '../../actions/cardio';
-import { formatSportLabel, formatMiles } from '../../../lib/healthConnect';
+import { formatSportLabel, formatMiles } from '../../../lib/cardioFormat';
 import { decryptRoute, type EncryptedRouteEnvelope } from '../../../lib/routeCrypto';
 import { buildGpxXml } from '../../../lib/gpx';
 import {

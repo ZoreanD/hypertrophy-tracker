@@ -8,7 +8,7 @@ import {
   formatMiles,
   formatPacePerMile,
   formatCardioDuration,
-} from '../../lib/healthConnect';
+} from '../../lib/cardioFormat';
 
 export const dynamic = 'force-dynamic';
 

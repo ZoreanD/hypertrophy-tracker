@@ -17,7 +17,7 @@ import {
   type RunSegmentType,
 } from '../../lib/runningMath';
 import { isEncryptedRoute, type EncryptedRouteEnvelope } from '../../lib/routeCrypto';
-import { formatMiles, formatPacePerMile, formatSportLabel } from '../../lib/healthConnect';
+import { formatMiles, formatPacePerMile, formatSportLabel } from '../../lib/cardioFormat';
 
 const VALID_ZONES = new Set([
   'EASY',

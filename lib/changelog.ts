@@ -43,12 +43,6 @@ export const CHANGELOG: ChangelogEntry[] = [
     tag: 'new',
   },
   {
-    date: '2026-12-28',
-    title: 'Strava & Health Connect cardio sync',
-    body: 'Connect HC Webhook on Android/Pixel (Settings → Strava / Health Connect Sync) to automatically sync your runs and cardio from Strava via Health Connect into your Training Calendar, History, and Year in Review.',
-    tag: 'new',
-  },
-  {
     date: '2026-12-23',
     title: 'Quiet deload sessions & clean post-deload history',
     body: 'Deload sessions no longer trigger rep-range warnings, floor alerts, rest-dropoff toasts, or short-rest summary notes — and deload weights are excluded from history comparisons so next week always references your real working numbers.',

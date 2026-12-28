@@ -11,13 +11,13 @@ import {
   removeCardioRoutineFromDay,
 } from '../actions/calendar';
 import { startWorkout } from '../actions/workout-session';
-import { deleteCardioActivity } from '../actions/health-connect';
+import { deleteCardioActivityAction } from '../actions/cardio';
 import {
   formatSportLabel,
   formatMiles,
   formatPacePerMile,
   formatCardioDuration,
-} from '../../lib/healthConnect';
+} from '../../lib/cardioFormat';
 
 type ScheduledItem = {
   id: string;
@@ -223,7 +223,7 @@ export default function CalendarView({
 
   async function handleRemoveCardio(activityId: string) {
     setIsLoading(true);
-    await deleteCardioActivity(activityId);
+    await deleteCardioActivityAction(activityId);
     setIsLoading(false);
     router.refresh();
   }
@@ -495,7 +495,7 @@ export default function CalendarView({
             </div>
           )}
 
-          {/* Synced cardio activities (Strava / Health Connect) */}
+          {/* Logged cardio activities */}
           {selectedCardio.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs text-zinc-500">Cardio</p>

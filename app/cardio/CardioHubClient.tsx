@@ -11,7 +11,7 @@ import {
   saveCardioGoal,
   seedStarterCardioRoutines,
 } from '../actions/cardio-goals';
-import { formatSportLabel, formatMiles, formatCardioDuration } from '../../lib/healthConnect';
+import { formatSportLabel, formatMiles, formatCardioDuration } from '../../lib/cardioFormat';
 import {
   calculateVdot,
   formatHMS,
