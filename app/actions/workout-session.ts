@@ -11,6 +11,7 @@ import { bestSetBy1RM, topEffectiveLoad } from '../../lib/effectiveLoad';
 import { countsForStrength } from '../../lib/setQuality';
 import { findComparableSession, PositionedSession } from '../../lib/positionHistory';
 import { TrainingState, suppressesDeclineFlags, stateLabel } from '../../lib/trainingState';
+import { postDeloadContext } from '../../lib/trainingGap';
 import { isRealDrop, NOISE_FLOOR_PCT, pctChange } from '../../lib/declineDetection';
 
 async function getProfile() {
@@ -419,7 +420,11 @@ export async function finishWorkout(
     // choice, not a shortfall, and never counted as a performance decline.
     const endedEarly = new Set(endedEarlyIds);
     const trainingState = (workout.trainingState ?? 'NORMAL') as TrainingState;
-    const suppressDeclines = suppressesDeclineFlags(trainingState);
+    const postDeload = trainingState === 'NORMAL'
+      ? await postDeloadContext(profile.id, workoutId, workout.date)
+      : null;
+    const isPostDeloadW1 = postDeload?.phase === 1;
+    const suppressDeclines = suppressesDeclineFlags(trainingState) || isPostDeloadW1;
     const exercisesToSummarize: SummaryTarget[] = (workout.routine?.exercises ?? [])
       .filter((re) => !(removed.has(re.exerciseId) && !workout.sets.some((s) => s.exerciseId === re.exerciseId)))
       .map((re) => ({
@@ -705,9 +710,11 @@ export async function finishWorkout(
       // them tells the lifter to deload when they are already deloading.
       if (progressionFlag === 'declined' && (suppressDeclines || wasEndedEarly)) {
         progressionFlag = 'not_compared';
-        progressionNote = suppressDeclines
-          ? `${stateLabel(trainingState as TrainingState)} session — lower numbers expected, not counted as a decline.`
-          : `Stopped at ${countWorkingSets(setsForExercise)}${plannedSummary ? ` of ${plannedSummary.sets}` : ''} sets by choice — not compared to last time.`;
+        progressionNote = isPostDeloadW1
+          ? 'Post-deload Week 1 (CNS Intro) — lighter re-entry (~95% load, 2–3 RIR) expected, not counted as a decline.'
+          : suppressDeclines
+            ? `${stateLabel(trainingState as TrainingState)} session — lower numbers expected, not counted as a decline.`
+            : `Stopped at ${countWorkingSets(setsForExercise)}${plannedSummary ? ` of ${plannedSummary.sets}` : ''} sets by choice — not compared to last time.`;
       }
 
       exerciseSummaries.push({

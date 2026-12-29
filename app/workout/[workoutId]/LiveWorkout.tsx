@@ -569,6 +569,14 @@ export default function LiveWorkout({
 
     if (document.visibilityState === 'hidden') {
       schedulePush(remaining);
+      if (remaining > 0 && isNativeAndroid()) {
+        scheduleNativeRestAlarm(
+          restEndTimeRef.current,
+          'Rest Complete',
+          `Time for your next set on ${workout.focus}!`,
+        );
+        updateNativeWorkoutBanner(workout.focus, startTime.current, restEndTimeRef.current);
+      }
       return;
     }
 
@@ -579,13 +587,18 @@ export default function LiveWorkout({
       timerRef.current = null;
       restEndTimeRef.current = null;
       setRestTimer(null);
+      try { localStorage.removeItem('zh-active-rest-timer'); } catch {}
       messageRestTimerSW({ type: 'CANCEL_REST_TIMER' });
+      if (isNativeAndroid()) {
+        cancelNativeRestAlarm();
+        updateNativeWorkoutBanner(workout.focus, startTime.current, 0);
+      }
     }
   }
 
   document.addEventListener('visibilitychange', onVisibilityChange);
   return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-}, []);
+}, [workout.focus]);
 
   // Ask for permission and register a Web Push subscription so the server can
   // deliver the rest-complete notification even after the SW is frozen/killed
@@ -663,10 +676,11 @@ export default function LiveWorkout({
       // sometimes. Queuing it up front means the safety net is already in place;
       // it's cancelled if the rest finishes while the app is in the foreground.
       schedulePush(secs);
-      if (isNativeAndroid()) {
-        scheduleNativeRestAlarm(endTime, 'Rest Complete', `Time for your next set on ${workout.focus}!`);
-        updateNativeWorkoutBanner(workout.focus, startTime.current, endTime);
-      }
+    }
+
+    if (isNativeAndroid() && endTime > Date.now()) {
+      scheduleNativeRestAlarm(endTime, 'Rest Complete', `Time for your next set on ${workout.focus}!`);
+      updateNativeWorkoutBanner(workout.focus, startTime.current, endTime);
     }
 
     timerRef.current = setInterval(() => {
@@ -1645,6 +1659,7 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
     const maintained = summary.exerciseSummaries.filter((e) => e.progressionFlag === 'maintained').length;
     const declined = summary.exerciseSummaries.filter((e) => e.progressionFlag === 'declined').length;
     const contextChange = summary.exerciseSummaries.filter((e) => e.progressionFlag === 'context_change').length;
+    const notCompared = summary.exerciseSummaries.filter((e) => e.progressionFlag === 'not_compared').length;
     const skipped = summary.exerciseSummaries.filter((e) => e.status === 'skipped').length;
 
     let grade = '', gradeColor = '';
@@ -1667,6 +1682,7 @@ function updateInput(exerciseId: string, field: string, value: string | boolean,
             {maintained > 0 && <span className="text-zinc-400">→ {maintained} maintained</span>}
             {declined > 0 && <span className="text-red-400">↓ {declined} declined</span>}
             {contextChange > 0 && <span className="text-yellow-400">⇄ {contextChange} position change</span>}
+            {notCompared > 0 && <span className="text-zinc-400">— {notCompared} not compared</span>}
             {skipped > 0 && <span className="text-zinc-600">○ {skipped} skipped</span>}
           </div>
         </div>

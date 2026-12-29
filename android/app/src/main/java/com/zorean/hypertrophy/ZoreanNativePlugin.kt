@@ -2,6 +2,7 @@ package com.zorean.hypertrophy
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -221,6 +222,21 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
 
     @PluginMethod
     fun startWorkoutBanner(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("notifications", call, "workoutBannerPermsCallback")
+            return
+        }
+        launchWorkoutBanner(call)
+    }
+
+    @PermissionCallback
+    private fun workoutBannerPermsCallback(call: PluginCall) {
+        launchWorkoutBanner(call)
+    }
+
+    private fun launchWorkoutBanner(call: PluginCall) {
         val intent = Intent(context, WorkoutForegroundService::class.java).apply {
             action = WorkoutForegroundService.ACTION_START
             putExtra(WorkoutForegroundService.EXTRA_FOCUS, call.getString("focus", "Workout"))
@@ -277,6 +293,7 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
         val intent = Intent(context, RestAlarmReceiver::class.java).apply {
             putExtra(RestAlarmReceiver.EXTRA_TITLE, title)
             putExtra(RestAlarmReceiver.EXTRA_BODY, body)
+            putExtra(RestAlarmReceiver.EXTRA_FIRE_AT, fireAtMs)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -286,10 +303,15 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
         )
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
-            } else {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+            }
+        } catch (_: SecurityException) {
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+            } catch (_: Exception) {
             }
         } catch (_: Exception) {
             try {
@@ -312,6 +334,8 @@ class ZoreanNativePlugin : Plugin(), TextToSpeech.OnInitListener {
             )
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             am.cancel(pi)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(RestAlarmReceiver.NOTIFICATION_ID)
         } catch (_: Exception) {
         }
         call.resolve()

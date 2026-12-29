@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
 class WorkoutForegroundService : Service() {
@@ -27,6 +29,8 @@ class WorkoutForegroundService : Service() {
     private var focus: String = "Workout"
     private var startedAtMs: Long = System.currentTimeMillis()
     private var restEndTimeMs: Long = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private var restCompleteRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +42,7 @@ class WorkoutForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                cancelInServiceRestTimer()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -50,6 +55,7 @@ class WorkoutForegroundService : Service() {
                 if (intent.hasExtra(EXTRA_REST_END)) {
                     restEndTimeMs = intent.getLongExtra(EXTRA_REST_END, 0L)
                 }
+                scheduleInServiceRestTimer()
                 try {
                     val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                     nm.notify(NOTIFICATION_ID, buildNotification())
@@ -62,6 +68,7 @@ class WorkoutForegroundService : Service() {
                 startedAtMs = intent?.getLongExtra(EXTRA_STARTED_AT, System.currentTimeMillis())
                     ?: System.currentTimeMillis()
                 restEndTimeMs = intent?.getLongExtra(EXTRA_REST_END, 0L) ?: 0L
+                scheduleInServiceRestTimer()
                 val notification = buildNotification()
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -79,6 +86,41 @@ class WorkoutForegroundService : Service() {
                 }
                 return START_STICKY
             }
+        }
+    }
+
+    override fun onDestroy() {
+        cancelInServiceRestTimer()
+        super.onDestroy()
+    }
+
+    private fun cancelInServiceRestTimer() {
+        restCompleteRunnable?.let { handler.removeCallbacks(it) }
+        restCompleteRunnable = null
+    }
+
+    private fun scheduleInServiceRestTimer() {
+        cancelInServiceRestTimer()
+        val targetEnd = restEndTimeMs
+        val delayMs = targetEnd - System.currentTimeMillis()
+        if (delayMs > 0L) {
+            val runnable = Runnable {
+                restCompleteRunnable = null
+                restEndTimeMs = 0L
+                try {
+                    val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIFICATION_ID, buildNotification())
+                } catch (_: Exception) {
+                }
+                RestAlarmReceiver.deliverRestComplete(
+                    this@WorkoutForegroundService,
+                    "Rest Complete",
+                    "Time for your next set on $focus!",
+                    targetEnd,
+                )
+            }
+            restCompleteRunnable = runnable
+            handler.postDelayed(runnable, delayMs)
         }
     }
 

@@ -7,7 +7,7 @@
 //
 // Only the newest WHATS_NEW_LIMIT entries are ever shown; older ones age out.
 
-export const CHANGELOG_VERSION = '2026.12.28-social-adhoc';
+export const CHANGELOG_VERSION = '2026.12.29-rest-and-w1';
 export const WHATS_NEW_LIMIT = 5;
 
 export type ChangelogEntry = {
@@ -18,6 +18,12 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    date: '2026-12-29',
+    title: 'Post-deload Week 1 quiet summary & exact Android rest alarms',
+    body: 'Post-deload Week 1 (CNS Intro) sessions no longer flag planned ~95% re-entry loads as declines or trigger Tough Session warnings. On the Android APK, rest-timer notifications now use USE_EXACT_ALARM plus deduplicated in-service timers to fire on the exact second when backgrounded or screen-off, and stay silent while the app is open in the foreground.',
+    tag: 'fix',
+  },
   {
     date: '2026-12-28',
     title: 'Interactive GPS maps, running PRs & social ad-hoc sharing',

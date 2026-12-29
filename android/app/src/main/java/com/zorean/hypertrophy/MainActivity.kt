@@ -10,6 +10,21 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.getcapacitor.BridgeActivity
 
 class MainActivity : BridgeActivity() {
+    companion object {
+        @Volatile
+        var isAppInForeground: Boolean = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isAppInForeground = true
+    }
+
+    override fun onPause() {
+        isAppInForeground = false
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Capacitor 7 requires custom plugins to be registered before super.onCreate.
         registerPlugin(ZoreanNativePlugin::class.java)
